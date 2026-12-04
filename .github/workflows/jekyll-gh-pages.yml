@@ -11,7 +11,7 @@ concurrency:
   group: "pages"
   cancel-in-progress: false
 env:
-  QMD_PATH: manuscript/web2lab-RR_stage1.qmd
+  QMD_PATH: manuscript/web2lab-RR_stage2.qmd
   OUTDIR: public
 jobs:
   deploy:

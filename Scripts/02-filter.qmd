@@ -1,0 +1,325 @@
+---
+title: "02-filter"
+execute:
+  warning: false
+  message: false
+---
+
+## Overview
+
+This script starts from the data saved by `01-load-data.qmd` and removes
+participants who failed webcam calibration. We count participants in each
+condition (HQC vs. LQC) who passed vs. failed calibration, exclude the
+failures, and then re-count to get the final sample per condition.
+
+## Load Packages
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(knitr)
+```
+
+## Load Data from 01
+
+```{r}
+in_dir <- here::here("Data", "Expt1", "Processed")
+
+edat <- readRDS(file.path(in_dir, "edat.rds"))
+trial_data <- readRDS(file.path(in_dir, "trial_data.rds"))
+subj_info <- readRDS(file.path(in_dir, "subj_info.rds"))
+```
+
+## Calibration Pass vs. Fail by Condition (Before Exclusion)
+
+Counts include **every participant** who completed the questionnaire
+(`subj_info`, N = 118), not only those with eye-tracking files: 6
+participants failed calibration before any gaze data were recorded, so
+counting from the gaze data alone would miss them.
+
+```{r}
+calib_counts <- subj_info %>%
+  dplyr::count(condition, calibration, name = "n") %>%
+  tidyr::pivot_wider(names_from = calibration, values_from = n, values_fill = 0) %>%
+  dplyr::mutate(
+    Total = Pass + Fail,
+    `% Fail` = round(100 * Fail / Total, 1)
+  )
+
+calib_counts <- dplyr::bind_rows(
+  calib_counts,
+  dplyr::summarise(
+    calib_counts,
+    condition = "Total",
+    dplyr::across(c(Pass, Fail, Total), sum),
+    `% Fail` = round(100 * Fail / Total, 1)
+  )
+)
+
+kable(calib_counts)
+```
+
+Who failed (and whether they have any eye-tracking data):
+
+```{r}
+subj_info %>%
+  dplyr::filter(calibration == "Fail") %>%
+  dplyr::mutate(has_gaze_data = subject %in% edat$subject) %>%
+  dplyr::arrange(condition, participant_public_id) %>%
+  kable()
+```
+
+### Save calibration status file (for the registered report)
+
+One row per participant (everyone who completed the questionnaire), with
+condition and calibration coded 1 = pass, 0 = fail.
+
+```{r}
+calibration_status <- subj_info %>%
+  dplyr::transmute(
+    participant = participant_public_id,
+    subject_private_id = subject,
+    condition,
+    calibration = as.integer(calibration == "Pass") # 1 = pass, 0 = fail
+  ) %>%
+  dplyr::arrange(condition, participant)
+
+write.csv(
+  calibration_status,
+  file.path(in_dir, "calibration_status.csv"),
+  row.names = FALSE
+)
+
+calibration_status %>%
+  dplyr::count(condition, calibration) %>%
+  kable()
+```
+
+## Exclude Participants Who Failed Calibration
+
+```{r}
+edat <- edat %>% dplyr::filter(calibration == "Pass")
+trial_data <- trial_data %>% dplyr::filter(calibration == "Pass")
+```
+
+## Remove Practice Trials
+
+The first 4 eye-tracking trials (trial numbers 1–4) are practice trials
+(trial types TCRU, TRUU, TUUU). The 60 experimental trials are trials 5–64
+(all TCUU). Practice trials are removed from all analyses, including the
+accuracy check below.
+
+```{r}
+n_practice <- 4
+
+# check: the practice trials are exactly the non-TCUU trials
+stopifnot(
+  all(trial_data$spreadsheet_trialtype[as.numeric(as.character(trial_data$trial)) <= n_practice] != "TCUU"),
+  all(trial_data$spreadsheet_trialtype[as.numeric(as.character(trial_data$trial)) > n_practice] == "TCUU")
+)
+
+edat <- edat %>% dplyr::filter(as.numeric(trial) > n_practice)
+trial_data <- trial_data %>% dplyr::filter(as.numeric(as.character(trial)) > n_practice)
+```
+
+## Participants per Condition (After Exclusion)
+
+```{r}
+edat %>%
+  dplyr::distinct(subject, condition) %>%
+  dplyr::count(condition, name = "n_participants") %>%
+  kable()
+```
+
+```{r}
+# Sanity check: who has gaze data but no trial-level (response) data, or
+# vice versa? trial_data only keeps trials with a response, so someone who
+# timed out on every trial (e.g., 34HQC) has gaze data but no trial rows.
+edat %>%
+  dplyr::distinct(subject, participant_public_id, condition) %>%
+  dplyr::filter(!subject %in% trial_data$subject) %>%
+  kable(caption = "In gaze data but not in trial data")
+
+setdiff(unique(as.character(trial_data$subject)), as.character(edat$subject))
+```
+
+## Exclude Participants with Low Accuracy (< 80%)
+
+Per the registered report, participants with overall task accuracy below
+80% are excluded. Accuracy is computed over the **60 experimental trials**
+(practice trials 1–4 excluded), with trials that received no response
+scored as incorrect (0). `trial_data` only contains trials with a response,
+so we compute accuracy from the raw task export instead.
+
+```{r}
+task_raw <- read.csv(
+  here::here("Data", "Expt1", "Questionaires", "data_exp_272183-vall_tasks.csv")
+) %>%
+  janitor::clean_names() %>%
+  dplyr::filter(
+    display == "ET",
+    !is.na(participant_private_id),
+    trial_number > n_practice # experimental trials only
+  )
+
+subj_acc <- task_raw %>%
+  dplyr::group_by(subject = as.factor(participant_private_id)) %>%
+  dplyr::summarise(
+    n_trials = dplyr::n_distinct(trial_number),
+    n_responded = dplyr::n_distinct(trial_number[response_type == "response"]),
+    n_correct = sum(response_type == "response" & correct == 1),
+    .groups = "drop"
+  ) %>%
+  dplyr::mutate(acc = n_correct / n_trials) %>%
+  # only participants still in the sample (passed calibration)
+  dplyr::inner_join(
+    dplyr::distinct(edat, subject, participant_public_id, condition),
+    by = "subject"
+  )
+
+# every remaining participant should have all 60 experimental trials
+stopifnot(all(subj_acc$n_trials == 60))
+
+# Accuracy by condition (before accuracy exclusion)
+subj_acc %>%
+  dplyr::group_by(condition) %>%
+  dplyr::summarise(
+    n = dplyr::n(),
+    mean_acc = mean(acc),
+    sd_acc = sd(acc),
+    min_acc = min(acc),
+    n_below_80 = sum(acc < .80)
+  ) %>%
+  kable(digits = 3)
+```
+
+Participants below 80%:
+
+```{r}
+low_acc <- subj_acc %>% dplyr::filter(acc < .80)
+
+low_acc %>%
+  dplyr::select(participant_public_id, condition, n_trials, n_responded, n_correct, acc) %>%
+  kable(digits = 3)
+```
+
+```{r}
+edat <- edat %>% dplyr::filter(!subject %in% low_acc$subject)
+trial_data <- trial_data %>% dplyr::filter(!subject %in% low_acc$subject)
+```
+
+## Participants per Condition (After Accuracy Exclusion)
+
+```{r}
+edat %>%
+  dplyr::distinct(subject, condition) %>%
+  dplyr::count(condition, name = "n_participants") %>%
+  kable()
+
+# gaze and trial data should now contain the same participants
+stopifnot(setequal(unique(edat$subject), unique(trial_data$subject)))
+```
+
+## Exclude Participants Whose First Language Is Not English
+
+Per the registered report, participants whose first language is not
+English are excluded. We use the questionnaire item asking whether
+English was learned before age 4 (`english_before_4`): participants who
+answered "no" are excluded. 1HQC and 1LQC completed an earlier version of
+the questionnaire that did not include this item; they are retained.
+
+```{r}
+quest <- readRDS(file.path(in_dir, "quest.rds"))
+
+in_sample <- dplyr::distinct(edat, subject, participant_public_id, condition)
+
+lang <- in_sample %>%
+  dplyr::left_join(dplyr::select(quest, subject, english_before_4), by = "subject")
+
+# Responses among remaining participants (NA = item not shown)
+lang %>%
+  dplyr::count(condition, english_before_4) %>%
+  kable()
+
+# Who is excluded
+non_english <- lang %>% dplyr::filter(english_before_4 %in% "no")
+kable(non_english)
+
+# Who never saw the item (retained)
+lang %>% dplyr::filter(is.na(english_before_4)) %>% kable()
+```
+
+```{r}
+edat <- edat %>% dplyr::filter(!subject %in% non_english$subject)
+trial_data <- trial_data %>% dplyr::filter(!subject %in% non_english$subject)
+```
+
+## Vision Items (Report Only)
+
+The questionnaire has no direct "normal or corrected-to-normal vision"
+item, so no participants are excluded on vision. The related items are
+tabulated below among the remaining participants for reporting only.
+
+```{r}
+dplyr::distinct(edat, subject, participant_public_id, condition) %>%
+  dplyr::left_join(
+    dplyr::select(quest, subject, high_prescription, medication_impairment,
+                  eye_glasses, contacts),
+    by = "subject"
+  ) %>%
+  tidyr::pivot_longer(
+    c(high_prescription, medication_impairment, eye_glasses, contacts),
+    names_to = "item", values_to = "response"
+  ) %>%
+  dplyr::count(item, condition, response) %>%
+  tidyr::pivot_wider(names_from = condition, values_from = n, values_fill = 0) %>%
+  kable()
+```
+
+## Final Participants per Condition
+
+```{r}
+edat %>%
+  dplyr::distinct(subject, condition) %>%
+  dplyr::count(condition, name = "n_participants") %>%
+  kable()
+
+stopifnot(setequal(unique(edat$subject), unique(trial_data$subject)))
+```
+
+## Save Filtered Data
+
+Per-participant exclusion log (every participant who completed the
+questionnaire, with the first exclusion step they failed). Used for the
+exclusion Sankey plot and demographics table in 03.
+
+```{r}
+exclusion_log <- subj_info %>%
+  dplyr::mutate(
+    excluded_at = dplyr::case_when(
+      calibration == "Fail" ~ "Calibration",
+      subject %in% low_acc$subject ~ "Accuracy",
+      subject %in% non_english$subject ~ "English",
+      TRUE ~ NA_character_
+    ),
+    included = is.na(excluded_at)
+  )
+
+# must agree with the filtered gaze data
+stopifnot(setequal(
+  as.character(exclusion_log$subject[exclusion_log$included]),
+  unique(as.character(edat$subject))
+))
+
+exclusion_log %>%
+  dplyr::count(condition, excluded_at) %>%
+  kable()
+
+write.csv(exclusion_log, file.path(in_dir, "exclusion_log.csv"), row.names = FALSE)
+saveRDS(exclusion_log, file.path(in_dir, "exclusion_log.rds"))
+```
+
+```{r}
+saveRDS(edat, file.path(in_dir, "edat_filtered.rds"))
+saveRDS(trial_data, file.path(in_dir, "trial_data_filtered.rds"))
+```

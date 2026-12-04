@@ -1,0 +1,539 @@
+---
+title: "03-webgazeR"
+execute:
+  warning: false
+  message: false
+---
+
+## Overview
+
+Eye-tracking preprocessing with {webgazeR}, following the [webgazeR
+vignette](https://jgeller112.github.io/webgazeR/vignettes/webgazeR_vignette.html)
+and the exclusion rules in the Stage 1 registered report ("Data
+Preprocessing and Exclusions"):
+
+1. **Sampling rate**: summarise by webcam condition; remove participants and
+   trials below 30 Hz.
+2. **Behavioral trial filters**: keep correct trials only; remove RTs more
+   than 2.5 SD from each participant's mean.
+3. **Out-of-bounds (OOB) gaze**: remove trials and participants with > 30%
+   of samples outside the screen, then drop the remaining OOB samples.
+4. **Face-tracking quality** (convergence / confidence): not possible, as
+   these columns are not in this Gorilla export (see below).
+5. **AOIs**: assign each gaze sample to one of four screen quadrants and code
+   looks to the target, cohort, and unrelated images.
+6. **Time-lock** gaze to the onset of the spoken word (audio onset + 100 ms
+   of leading silence in each clip).
+7. **Minimum trials**: remove participants with fewer than 40 usable trials
+   (**currently switched off**).
+
+Input is the output of `02-filter.qmd`: practice trials removed, and
+participants who failed calibration, accuracy, or the English criterion
+already excluded.
+
+## Load Packages and Data
+
+```{r}
+options(stringsAsFactors = FALSE)
+options("scipen" = 100, "digits" = 10)
+
+library(webgazeR)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(knitr)
+
+in_dir <- here::here("Data", "Expt1", "Processed")
+out_dir <- here::here("Output", "Expt1")
+dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+
+edat <- readRDS(file.path(in_dir, "edat_filtered.rds")) %>%
+  dplyr::mutate(trial = as.character(trial))
+
+trial_data <- readRDS(file.path(in_dir, "trial_data_filtered.rds")) %>%
+  dplyr::mutate(trial = as.character(trial)) %>%
+  # sampling-rate columns are recomputed below on the filtered gaze data
+  dplyr::select(-dplyr::any_of(c("n_times", "max_time", "SR_trial", "SR_subject")))
+
+exclusion_log <- readRDS(file.path(in_dir, "exclusion_log.rds"))
+
+subj_cond <- dplyr::distinct(edat, subject, participant_public_id, condition)
+
+# Thresholds from the registered report
+sr_threshold <- 30 # Hz; participants and trials below this are removed
+rt_sd <- 2.5 # RT outliers: beyond 2.5 SD of each participant's mean
+oob_max <- 30 # % of samples off screen allowed per trial / participant
+min_trials <- 40 # usable trials needed per participant
+# The < 40 usable trials exclusion is switched OFF for now (participants it
+# would remove are still listed in step 7). Set to TRUE to apply it.
+apply_min_trials <- FALSE
+
+cond_cols <- c(HQC = "#257de0", LQC = "#f47230")
+cond_labels <- c(HQC = "High-quality webcam", LQC = "Standard webcam")
+```
+
+## 1. Sampling Rate
+
+`analyze_sampling_rate()` computes the sampling rate of every trial
+(samples / recording length) and each participant's mean across trials.
+
+```{r}
+samp_rate <- analyze_sampling_rate(edat, summary_stat = "Mean") %>%
+  dplyr::mutate(trial = as.character(trial)) %>%
+  dplyr::left_join(subj_cond, by = "subject")
+```
+
+### Sampling rate by webcam condition
+
+```{r}
+# One row per participant
+sr_subject <- samp_rate %>%
+  dplyr::distinct(subject, condition, SR_subject)
+
+sr_by_condition <- samp_rate %>%
+  dplyr::group_by(condition) %>%
+  dplyr::summarise(
+    n_participants = dplyr::n_distinct(subject),
+    n_trials = dplyr::n(),
+    # participant-level (each participant's mean across trials)
+    subj_mean = mean(SR_subject[!duplicated(subject)]),
+    subj_sd = sd(SR_subject[!duplicated(subject)]),
+    subj_median = median(SR_subject[!duplicated(subject)]),
+    subj_min = min(SR_subject[!duplicated(subject)]),
+    subj_max = max(SR_subject[!duplicated(subject)]),
+    subj_below_30 = sum(SR_subject[!duplicated(subject)] < 30),
+    # trial-level
+    trial_mean = mean(SR_trial),
+    trial_sd = sd(SR_trial),
+    pct_trials_below_30 = 100 * mean(SR_trial < 30),
+    pct_trials_below_15 = 100 * mean(SR_trial < 15),
+    .groups = "drop"
+  )
+
+sr_by_condition %>%
+  dplyr::mutate(condition = cond_labels[as.character(condition)]) %>%
+  kable(
+    digits = 1,
+    col.names = c(
+      "Condition", "Participants", "Trials",
+      "M (Hz)", "SD", "Mdn", "Min", "Max", "Participants < 30 Hz",
+      "Trial M (Hz)", "Trial SD", "% trials < 30 Hz", "% trials < 15 Hz"
+    )
+  )
+
+write.csv(sr_by_condition, file.path(out_dir, "sampling_rate_by_condition.csv"), row.names = FALSE)
+saveRDS(
+  list(by_condition = sr_by_condition, by_subject = sr_subject, by_trial = samp_rate),
+  file.path(out_dir, "sampling_rate.rds")
+)
+```
+
+```{r}
+#| label: fig-sampling-rate
+#| fig-cap: "Sampling rate per participant (mean across trials) by webcam condition. Dashed line: 30 Hz exclusion threshold."
+#| fig-width: 7
+#| fig-height: 4
+
+sr_plot <- ggplot(sr_subject, aes(x = SR_subject, fill = condition)) +
+  geom_histogram(binwidth = 1, position = "identity", alpha = 0.6, colour = "white") +
+  geom_vline(xintercept = sr_threshold, linetype = "dashed", colour = "grey30") +
+  scale_fill_manual(values = cond_cols, labels = cond_labels, name = NULL) +
+  labs(x = "Mean sampling rate (Hz)", y = "Participants") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
+
+sr_plot
+
+ggsave(file.path(out_dir, "sampling_rate_by_condition.png"), sr_plot,
+       width = 7, height = 4, dpi = 300, bg = "white")
+```
+
+### Remove low sampling rates
+
+Participants whose mean sampling rate is below `r sr_threshold` Hz, and
+individual trials below `r sr_threshold` Hz, are removed.
+
+```{r}
+trial_data <- trial_data %>%
+  dplyr::left_join(
+    dplyr::select(samp_rate, subject, trial, n_times, max_time, SR_trial, SR_subject),
+    by = c("subject", "trial")
+  )
+
+n_trials_start <- trial_data %>% dplyr::count(condition, name = "trials_start")
+
+sr_bad_subjects <- sr_subject %>% dplyr::filter(SR_subject < sr_threshold)
+kable(sr_bad_subjects, digits = 1, caption = "Participants below the sampling-rate threshold")
+
+trial_data <- filter_sampling_rate(
+  trial_data,
+  threshold = sr_threshold,
+  action = "remove",
+  by = "both"
+)
+n_trials_sr <- trial_data %>% dplyr::count(condition, name = "after_sampling_rate")
+```
+
+## 2. Behavioral Trial Filters
+
+Per the registered report, only correct trials are kept, and RTs more than
+2.5 SD from each participant's mean are removed.
+
+```{r}
+trial_data <- trial_data %>% dplyr::filter(acc == 1)
+n_trials_correct <- trial_data %>% dplyr::count(condition, name = "after_correct_only")
+
+trial_data <- trial_data %>%
+  dplyr::group_by(subject) %>%
+  dplyr::filter(abs(RT - mean(RT)) <= rt_sd * sd(RT)) %>%
+  dplyr::ungroup()
+n_trials_rt <- trial_data %>% dplyr::count(condition, name = "after_rt_outliers")
+```
+
+## 3. Out-of-Bounds Gaze
+
+`gaze_oob()` computes the percentage of samples outside the screen (normalised
+coordinates outside 0–1) for each trial and participant. Trials and
+participants with more than `r oob_max`% off-screen samples are removed;
+the remaining off-screen samples are then dropped (`remove = TRUE`).
+
+```{r}
+#| output: false
+oob <- gaze_oob(
+  data = edat,
+  subject_col = "subject",
+  trial_col = "trial",
+  x_col = "x",
+  y_col = "y",
+  screen_size = c(1, 1),
+  remove = TRUE
+)
+```
+
+```{r}
+oob$subject_results %>%
+  dplyr::left_join(subj_cond, by = "subject") %>%
+  dplyr::group_by(condition) %>%
+  dplyr::summarise(
+    participants = dplyr::n(),
+    mean_pct_oob = mean(subject_missing_percentage),
+    max_pct_oob = max(subject_missing_percentage),
+    participants_over_30 = sum(subject_missing_percentage > oob_max)
+  ) %>%
+  kable(digits = 1, caption = "Off-screen gaze by condition (participant level)")
+
+oob_bad_subjects <- oob$subject_results %>%
+  dplyr::filter(subject_missing_percentage > oob_max) %>%
+  dplyr::pull(subject)
+oob_bad_trials <- oob$trial_results %>%
+  dplyr::filter(trial_missing_percentage > oob_max) %>%
+  dplyr::select(subject, trial)
+
+gaze <- oob$data_clean %>%
+  dplyr::filter(!subject %in% oob_bad_subjects) %>%
+  dplyr::anti_join(oob_bad_trials, by = c("subject", "trial"))
+
+trial_data <- trial_data %>%
+  dplyr::filter(!subject %in% oob_bad_subjects) %>%
+  dplyr::anti_join(oob_bad_trials, by = c("subject", "trial"))
+n_trials_oob <- trial_data %>% dplyr::count(condition, name = "after_oob")
+```
+
+## 4. Face-Tracking Quality (Convergence / Confidence)
+
+The registered report also excludes trials where Gorilla's convergence
+exceeds .5 or face confidence falls below .5. The trial gaze files in this
+export do not contain these columns (only the calibration files have face
+detection confidence), so this step cannot be applied with the current
+export.
+
+```{r}
+c("convergence", "face_conf") %in% names(edat)
+```
+
+## 5. Areas of Interest
+
+As in the vignette, each image is assigned to one of four standard screen
+quadrants in normalised coordinates (origin bottom-left, so "top" is
+y > .5).
+
+```{r}
+aoi_loc <- data.frame(
+  loc = c("TL", "TR", "BL", "BR"),
+  x_normalized = c(0, 0.5, 0, 0.5),
+  y_normalized = c(0.5, 0.5, 0, 0),
+  width_normalized = c(0.5, 0.5, 0.5, 0.5),
+  height_normalized = c(0.5, 0.5, 0.5, 0.5)
+) %>%
+  dplyr::mutate(
+    xmin = x_normalized,
+    ymin = y_normalized,
+    xmax = x_normalized + width_normalized,
+    ymax = y_normalized + height_normalized
+  )
+
+kable(aoi_loc)
+```
+
+Which image fills each role (T = target, C = cohort, U and U2 = the two
+unrelated images), and which quadrant it is in, on each trial:
+
+```{r}
+trial_aoi <- trial_data %>%
+  dplyr::mutate(
+    Target = dplyr::case_when(
+      spreadsheet_tlcode == "T" ~ TL, spreadsheet_trcode == "T" ~ TR,
+      spreadsheet_blcode == "T" ~ BL, spreadsheet_brcode == "T" ~ BR
+    ),
+    Cohort = dplyr::case_when(
+      spreadsheet_tlcode == "C" ~ TL, spreadsheet_trcode == "C" ~ TR,
+      spreadsheet_blcode == "C" ~ BL, spreadsheet_brcode == "C" ~ BR
+    ),
+    Unrelated = dplyr::case_when(
+      spreadsheet_tlcode == "U" ~ TL, spreadsheet_trcode == "U" ~ TR,
+      spreadsheet_blcode == "U" ~ BL, spreadsheet_brcode == "U" ~ BR
+    ),
+    Unrelated2 = dplyr::case_when(
+      spreadsheet_tlcode == "U2" ~ TL, spreadsheet_trcode == "U2" ~ TR,
+      spreadsheet_blcode == "U2" ~ BL, spreadsheet_brcode == "U2" ~ BR
+    )
+  ) %>%
+  dplyr::rowwise() %>%
+  dplyr::mutate(
+    targ_quad = find_location(c(TL = TL, TR = TR, BL = BL, BR = BR), Target),
+    cohort_quad = find_location(c(TL = TL, TR = TR, BL = BL, BR = BR), Cohort),
+    unrelated_quad = find_location(c(TL = TL, TR = TR, BL = BL, BR = BR), Unrelated),
+    unrelated2_quad = find_location(c(TL = TL, TR = TR, BL = BL, BR = BR), Unrelated2)
+  ) %>%
+  dplyr::ungroup()
+
+# every trial should have all four roles in four different quadrants
+stopifnot(
+  !anyNA(trial_aoi[, c("targ_quad", "cohort_quad", "unrelated_quad", "unrelated2_quad")])
+)
+```
+
+Assign every gaze sample to a quadrant and code looks (1 = looking at that
+image, 0 = not). Samples on a quadrant boundary count as non-looks, as in
+the vignette. Following the registered report, the unrelated competitor is
+**U** only; looks to U2 are not coded (U2's quadrant is kept for reference).
+
+```{r}
+gaze_aoi <- gaze %>%
+  dplyr::inner_join(
+    dplyr::select(
+      trial_aoi, subject, trial, RT, RT_audio,
+      targ_quad, cohort_quad, unrelated_quad, unrelated2_quad
+    ),
+    by = c("subject", "trial")
+  ) %>%
+  as.data.frame() %>%
+  assign_aoi(X = "x", Y = "y", aoi_loc = aoi_loc) %>%
+  dplyr::mutate(
+    quad = aoi_loc$loc[AOI],
+    target = as.integer(!is.na(quad) & quad == targ_quad),
+    cohort = as.integer(!is.na(quad) & quad == cohort_quad),
+    unrelated = as.integer(!is.na(quad) & quad == unrelated_quad)
+  ) %>%
+  tibble::as_tibble()
+```
+
+## 6. Time-Lock to Word Onset
+
+Gaze time is measured from the start of the final display. The audio clip
+starts `RT_audio` ms later, and every clip begins with 100 ms of silence, so
+the word itself starts at `RT_audio + 100`. Subtracting that puts 0 at word
+onset.
+
+```{r}
+audio_silence <- 100 # ms of silence at the start of each audio clip
+
+gaze_aoi <- gaze_aoi %>%
+  dplyr::mutate(time = time - RT_audio - audio_silence)
+
+summary(gaze_aoi$RT_audio)
+```
+
+## 7. Minimum Usable Trials
+
+The registered report removes participants with fewer than 40 usable
+trials. **This rule is currently switched off** (`apply_min_trials <-
+FALSE` at the top); the participants it would remove are listed below.
+
+```{r}
+trials_per_subject <- gaze_aoi %>%
+  dplyr::distinct(subject, condition, trial) %>%
+  dplyr::count(subject, condition, name = "usable_trials")
+
+few_trials <- trials_per_subject %>% dplyr::filter(usable_trials < min_trials)
+kable(
+  dplyr::left_join(few_trials, subj_cond, by = c("subject", "condition")),
+  caption = paste(
+    "Participants with fewer than 40 usable trials",
+    if (apply_min_trials) "(excluded)" else "(NOT excluded: rule switched off)"
+  )
+)
+
+# Only exclude them when the rule is switched on
+if (!apply_min_trials) few_trials <- few_trials[0, ]
+
+gaze_aoi <- gaze_aoi %>% dplyr::filter(!subject %in% few_trials$subject)
+trial_aoi <- trial_aoi %>%
+  dplyr::filter(!subject %in% few_trials$subject) %>%
+  # keep only trials that also have gaze data
+  dplyr::semi_join(dplyr::distinct(gaze_aoi, subject, trial), by = c("subject", "trial"))
+
+n_trials_final <- trial_aoi %>% dplyr::count(condition, name = "final")
+```
+
+## Trial Exclusions by Condition
+
+Number of trials left after each step (participants removed at a step
+take all their trials with them).
+
+```{r}
+trial_flow <- list(
+  n_trials_start, n_trials_sr, n_trials_correct, n_trials_rt, n_trials_oob,
+  n_trials_final
+) %>%
+  purrr::reduce(dplyr::left_join, by = "condition") %>%
+  dplyr::mutate(pct_retained = 100 * final / trials_start)
+
+kable(trial_flow, digits = 1)
+write.csv(trial_flow, file.path(out_dir, "trial_exclusions_by_condition.csv"), row.names = FALSE)
+```
+
+## Updated Participant Exclusion Log
+
+Adds the eye-tracking exclusions to the log from `02-filter.qmd`, in the
+order applied.
+
+```{r}
+exclusion_log_final <- exclusion_log %>%
+  dplyr::mutate(
+    excluded_at = dplyr::case_when(
+      !is.na(excluded_at) ~ excluded_at,
+      subject %in% sr_bad_subjects$subject ~ "Sampling rate",
+      subject %in% oob_bad_subjects ~ "Out of bounds",
+      subject %in% few_trials$subject ~ "Too few trials",
+      TRUE ~ NA_character_
+    ),
+    included = is.na(excluded_at)
+  )
+
+stopifnot(setequal(
+  as.character(exclusion_log_final$subject[exclusion_log_final$included]),
+  unique(as.character(gaze_aoi$subject))
+))
+
+exclusion_log_final %>%
+  dplyr::count(condition, excluded_at) %>%
+  tidyr::pivot_wider(names_from = condition, values_from = n, values_fill = 0) %>%
+  kable()
+```
+
+## Time Course of Looks
+
+Proportion of looks to each image over time, by webcam condition
+(downsampled to 100 ms bins; 0 = word onset; 0–1100 ms).
+
+```{r}
+#| label: fig-looks
+#| fig-width: 9
+#| fig-height: 4
+gaze_long <- gaze_aoi %>%
+  dplyr::filter(time >= 0, time < 1100) %>%
+  dplyr::select(subject, condition, trial, time, target, cohort, unrelated) %>%
+  tidyr::pivot_longer(
+    c(target, cohort, unrelated),
+    names_to = "object", values_to = "Looks"
+  )
+
+gaze_binned <- downsample_gaze(
+  gaze_long,
+  bin.length = 100,
+  timevar = "time",
+  aggvars = c("condition", "object", "time_bin")
+)
+
+plot_IA_proportions(
+  gaze_binned,
+  ia_column = "object",
+  time_column = "time_bin",
+  proportion_column = "Fix",
+  condition_column = "condition",
+  ia_mapping = list(
+    target = "Target", cohort = "Cohort",
+    unrelated = "Unrelated"
+  )
+)
+```
+
+## VWP Curves Figure (Manuscript)
+
+Proportion of looks to the target, cohort, and unrelated image from word
+onset to 1100 ms (the GAMM analysis window), by webcam. Proportions are computed per participant in
+100 ms bins (as in the GAMM analysis) and then averaged across participants; ribbons are ±1 SE across
+participants.
+
+```{r}
+#| label: fig-vwp-curves
+#| fig-width: 10
+#| fig-height: 4.2
+aoi_cols <- c(target = "#6a4ce2", cohort = "#f2a600", unrelated = "#00b894")
+aoi_labels <- c(target = "Target", cohort = "Cohort", unrelated = "Unrelated")
+vwp_bin <- 100 # same bin size as the GAMM analysis
+vwp_end <- 1100 # end of the analysis window (ms from word onset)
+
+vwp_curves <- gaze_aoi %>%
+  dplyr::filter(time >= 0, time < vwp_end) %>%
+  dplyr::mutate(time_bin = floor(time / vwp_bin) * vwp_bin) %>%
+  tidyr::pivot_longer(c(target, cohort, unrelated),
+                      names_to = "object", values_to = "Looks") %>%
+  # per participant: proportion of samples on each image in each bin
+  dplyr::group_by(condition, subject, object, time_bin) %>%
+  dplyr::summarise(prop = mean(Looks), .groups = "drop") %>%
+  # then mean and SE across participants
+  dplyr::group_by(condition, object, time_bin) %>%
+  dplyr::summarise(
+    mean = mean(prop),
+    se = sd(prop) / sqrt(dplyr::n()),
+    .groups = "drop"
+  ) %>%
+  dplyr::mutate(
+    object = factor(object, levels = names(aoi_cols)),
+    condition = factor(cond_labels[as.character(condition)], levels = cond_labels)
+  )
+
+vwp_plot <- ggplot(vwp_curves, aes(time_bin, mean, colour = object, fill = object)) +
+  geom_ribbon(aes(ymin = mean - se, ymax = mean + se), alpha = 0.25, colour = NA) +
+  geom_line(linewidth = 0.9) +
+  facet_wrap(~condition) +
+  scale_colour_manual(values = aoi_cols, labels = aoi_labels, name = NULL) +
+  scale_fill_manual(values = aoi_cols, labels = aoi_labels, name = NULL) +
+  # full 0-100% range; gridlines every 25% (25% = chance with four images)
+  scale_y_continuous(labels = scales::percent, limits = c(0, 1),
+                     breaks = seq(0, 1, 0.25)) +
+  scale_x_continuous(breaks = seq(0, vwp_end, 200)) +
+  coord_cartesian(xlim = c(0, vwp_end)) +
+  labs(x = "Time from word onset (ms)", y = "Proportion of looks") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "top", panel.grid.minor = element_blank(),
+        strip.text = element_text(face = "bold"))
+
+vwp_plot
+
+ggsave(file.path(out_dir, "vwp_curves.png"), vwp_plot,
+       width = 10, height = 4.2, dpi = 300, bg = "white")
+ggsave(file.path(out_dir, "vwp_curves.pdf"), vwp_plot,
+       width = 10, height = 4.2, device = cairo_pdf)
+```
+
+## Save
+
+```{r}
+saveRDS(gaze_aoi, file.path(in_dir, "gaze_aoi.rds"))
+saveRDS(trial_aoi, file.path(in_dir, "trial_data_clean.rds"))
+saveRDS(exclusion_log_final, file.path(in_dir, "exclusion_log_final.rds"))
+write.csv(exclusion_log_final, file.path(in_dir, "exclusion_log_final.csv"), row.names = FALSE)
+```

@@ -261,122 +261,105 @@ Once the models are fit, we will extract predicted gaze curves for each conditio
 #| lst-label: lst-pack
 #| lst-cap: R packages to load
 # load packages
-library(mgcv) # perform gam
-library(tidygam) # visualization of gams
-library(itsadug) # get_differences
-library(onsets) # onset differences
+library(mgcv) # fit GAMMs (bam)
+library(itsadug) # start_event() for the AR(1) model
+library(onsets) # onset latencies and onset differences
+library(marginaleffects) # predicted probabilities and differences (attrition)
 ```
 
 ```{r}
-#| lst-label: lst-gamm 
-#| lst-cap: GAMM model set--up unordered camera factor
+#| lst-label: lst-gamm
+#| lst-cap: GAMM model set-up, unordered camera factor
 #| eval: false
 
-# set contrasts
-options(contrasts = rep("contr.treatment", 2)) # treatment code variables
+# treatment coding: standard-quality webcam = reference (0), high-quality = 1
+options(contrasts = rep("contr.treatment", 2))
+dat$camera <- factor(dat$camera, levels = c("Standard", "HighQuality"))
 
-# combine levels of both factors into one factor 
-dat$camera <- as.factor(dat$camera)
+# AR(1) series start at each participant's first time bin
+dat$start_event <- start_event(dat, column = "time",
+                               event = "participant")$start.event
 
-# get start event for AR
-start_event = start_event(dat, column = "Time", # for ar
-                                     event = c("subj", "Trial"), 
-                                     label = "start.event",
-                                     label.event = NULL, 
-                                     order = FALSE)$start.event)
-# quick rho estimate (fit once without AR to get residual ACF ~ lag1)
+gamm_formula <- cbind(cohort_looks, all_looks - cohort_looks) ~ 1 + camera +
+  s(time, by = camera, k = 10) +
+  s(participant, by = camera, bs = "re") +
+  s(time, participant, by = camera, bs = "re")
 
-m0 <- 
-bam(cbind(look_cohort, look_unrelated) ~ 1 + 
-    camera + s(time, by = camera, k = 10) + 
-    s(participant, by=camera, bs = "re") +
-    s(time, participant, by=camera, bs = "re"), 
-    family = binomial(), method = "fREML",
-  discrete = TRUE, data = dat, na.action = na.omit)
-    
-rho  <- acf(residuals(m0, type = "pearson"), plot = FALSE)$acf[2]
+# fit once without AR to estimate rho (lag-1 residual autocorrelation)
+m0 <- bam(gamm_formula, family = binomial(), method = "fREML",
+          discrete = TRUE, data = dat, na.action = na.omit)
+rho <- acf(residuals(m0, type = "pearson"), plot = FALSE)$acf[2]
 
 # final model with AR(1) to handle within-series autocorrelation
-
-m1 <- 
-bam(cbind(look_cohort, look_unrelated) ~ 1 + 
-    camera + s(time, by = camera, k = 10) + 
-    s(participant, by=camera, bs = "re") +
-    s(time, participant, by=camera, bs = "re") + 
-    rho=rho, AR.start = start_event)
-
+m1 <- bam(gamm_formula, family = binomial(), method = "fREML",
+          discrete = TRUE, data = dat, na.action = na.omit,
+          rho = rho, AR.start = dat$start_event)
 ```
 
 ```{r}
 #| eval: false
 #| lst-label: lst-gamm-ordered
-#| lst-cap: GAMM model set--up ordered camera factor
+#| lst-cap: GAMM model set-up, ordered camera factor
 
-dat$camera_ord <- factor(dat$camera, ordered = T)
+dat$camera_ord <- factor(dat$camera, ordered = TRUE)
 
-# get start event for AR
-start_event = start_event(dat, column = "Time", # for ar
-                                     event = c("subject", "Trial"), 
-                                     label = "start.event",
-                                     label.event = NULL, 
-                                     order = FALSE)$start.event)
-# quick rho estimate (fit once without AR to get residual ACF ~ lag1)
+gamm_formula_ord <- cbind(cohort_looks, all_looks - cohort_looks) ~ 1 +
+  camera_ord + s(time) + s(time, by = camera_ord) +
+  s(participant, bs = "re") + s(participant, by = camera_ord, bs = "re") +
+  s(participant, time, bs = "re") +
+  s(participant, time, by = camera_ord, bs = "re")
 
-m0 <- 
-bam(cbind(look_cohort, look_unrelated) ~ 1 + 
-    Condition_ord + s(Time) + 
-    s(Time, by=Condition_ord) + 
-    (Participant, bs="re") + 
-    s(Participant, by=Condition_ord, bs="re") + 
-    s(Participant, Time, bs="re") + 
-    s(Participant, Time, by=Condition_ord, bs="re"), 
-    family = binomial(), method = "fREML",
-  discrete = TRUE, data = dat, na.action = na.omit)
-    
-rho  <- acf(residuals(m0, type = "pearson"), plot = FALSE)$acf[2]
+o0 <- bam(gamm_formula_ord, family = binomial(), method = "fREML",
+          discrete = TRUE, data = dat, na.action = na.omit)
+rho_ord <- acf(residuals(o0, type = "pearson"), plot = FALSE)$acf[2]
 
-# final model with AR(1) to handle within-series autocorrelation
-
-m1 <- 
-bam(cbind(look_cohort, look_unrelated) ~ 1 + 
-     Condition_ord + s(Time) + 
-    s(Time, by=Condition_ord) + 
-    (Participant, bs="re") + 
-    s(Participant, by=Condition_ord, bs="re") + 
-    s(Participant, Time, bs="re") + 
-    s(Participant, Time, by=Condition_ord, bs="re"), 
-    family = binomial(), method = "fREML",
-  discrete = TRUE, data = dat, na.action = na.omit, 
-    rho=rho, AR.start = start_event)
-
+o1 <- bam(gamm_formula_ord, family = binomial(), method = "fREML",
+          discrete = TRUE, data = dat, na.action = na.omit,
+          rho = rho_ord, AR.start = dat$start_event)
 ```
 
 ```{r}
 #| eval: false
 #| lst-label: lst-onset
-#| lst-cap: Getting onset differences using the {onsets} package for unordered model
-# Obtain onsets in each condition (and their differences)
+#| lst-cap: Onsets with the {onsets} package (unordered model)
+# Divergence onset between webcams (reported): onset of the difference curve,
+# in both directions
+div_std_minus_hq <- get_onsets(model = m1, time_var = "time",
+                               by_var = "camera",
+                               difference_curve = TRUE,
+                               reverse = TRUE, # Standard - HighQuality
+                               n_samples = 10000, seed = 1)
+div_hq_minus_std <- get_onsets(model = m1, time_var = "time",
+                               by_var = "camera",
+                               difference_curve = TRUE,
+                               reverse = FALSE, # HighQuality - Standard
+                               n_samples = 10000, seed = 1)
 
-onsets_comp <- get_onsets(model = m1,               # Fitted GAMM
-                       time_var = "time",           # Name of time variabl
-                 by_var = "camera",        # Name of condition/group variable
-                          compare = T,              # Obtain differences between onsets
-                          n_samples = 10000,           # Large number of samples (less variable results)
-                          seed = 1)            # Random seed for reproducibility
+# Preregistered comparison: onset of each condition's curve and their
+# difference across paired simulations
+onsets_comp <- get_onsets(model = m1, time_var = "time",
+                          by_var = "camera",
+                          compare = TRUE,
+                          n_samples = 10000, seed = 1)
 ```
 
 ```{r}
 #| eval: false
 #| lst-label: lst-onset-ordered
-#| lst-cap: Getting onset differences using the {onsets} package for ordered model
-# Obtain onsets in each condition (and their differences)
+#| lst-cap: Onsets with the {onsets} package (ordered model)
+div_std_minus_hq_ord <- get_onsets(model = o1, time_var = "time",
+                                   by_var = "camera_ord",
+                                   difference_curve = TRUE, reverse = TRUE,
+                                   n_samples = 10000, seed = 1)
+div_hq_minus_std_ord <- get_onsets(model = o1, time_var = "time",
+                                   by_var = "camera_ord",
+                                   difference_curve = TRUE, reverse = FALSE,
+                                   n_samples = 10000, seed = 1)
 
-onsets_comp <- get_onsets(model = m1,               # Fitted GAMM
-                       time_var = "time",           # Name of time variabl
-                 by_var = "camera_ord",    # Name of condition/group variable
-                          compare = T,              # Obtain differences between onsets
-                          n_samples = 10000,           # Large number of samples (less variable results)
-                          seed = 1)                  # Random seed for reproducibility
+onsets_comp_ord <- get_onsets(model = o1, time_var = "time",
+                              by_var = "camera_ord",
+                              compare = TRUE,
+                              n_samples = 10000, seed = 1)
 ```
 
 \normalsize
@@ -391,11 +374,112 @@ To examine whether webcam type affects calibration failure and thus removal from
 #| lst-label: lst-glm
 #| lst-cap: Logistic model to examine the effect of webcams on calibration
 #| eval: false
-# fit glm model
-glm(calibration ~ camera, family = binomial(link = "logit"))
+# calibration: 1 = passed, 0 = failed; standard-quality webcam = reference
+attrition_glm <- glm(calibration ~ camera, data = calib,
+                     family = binomial(link = "logit"))
+
+# predicted probability of passing calibration per webcam (90% CIs)
+avg_predictions(attrition_glm, by = "camera", conf_level = 0.90)
+
+# difference (high quality - standard) in the probability of passing;
+# one-tailed p for the directional hypothesis (upper tail of z)
+diff <- avg_comparisons(attrition_glm, variables = "camera", conf_level = 0.90)
+pnorm(diff$statistic, lower.tail = FALSE)
 ```
 
 \normalsize
+
+## Results
+
+```{r}
+#| label: setup-expt1-results
+#| include: false
+#| eval: true
+#| cache: false
+# Results come from the targets pipeline (Scripts/05-analysis.qmd); only the
+# formatted numbers are pulled in here
+source(here::here("R", "report.R"))
+att <- attrition_results(
+  readRDS(here::here("Output", "Expt1", "attrition_results.rds"))
+)
+gres <- readRDS(here::here("Output", "Expt1", "gamm_onset_results.rds"))
+gam <- gamm_results(gres)
+```
+
+### Competition Effects (H1a)
+
+Gaze data were analysed from `r gam$window_audio[1]` to `r gam$window_audio[2]` ms after the onset of the audio clip, that is, from the onset of the target word (each clip began with `r gam$window_audio[1]` ms of silence) to `r gam$window[2]` ms after it. Because `r gam$pct_empty_50`% of participant × trial × 50-ms bins contained no valid gaze sample, the data were aggregated into `r gam$bin_size`-ms bins, as specified in the Stage 1 report. The analysed sample comprised `r gam$n_hq` participants in the high-quality and `r gam$n_std` participants in the standard-quality webcam condition. Residual autocorrelation was modelled with an AR(1) process ($\rho$ = `r gam$rho`).
+
+@fig-vwp-curves shows the proportion of looks to the target, cohort, and unrelated images over the analysis window for each webcam. In both conditions, looks to the target rose from shortly after word onset, and looks to the cohort initially exceeded looks to the unrelated image before falling away as the target was identified.
+
+```{r}
+#| label: fig-vwp-curves
+#| fig-cap: !expr paste0("Proportion of looks to the target, cohort, and unrelated images from word onset to ", gam$window[2], " ms, by webcam condition. Proportions were computed per participant in ", gam$bin_size, "-ms bins (as in the GAMM analysis) and averaged across participants; shaded areas represent ±1 SE across participants.")
+#| eval: true
+#| echo: false
+#| cache: false
+#| out-width: 100%
+knitr::include_graphics(here::here("Output", "Expt1", "vwp_curves.png"))
+```
+
+*Overall proportions.* The GAMM's parametric terms showed that, with the standard-quality webcam, time bins were more often dominated by looks to the cohort than by looks to the unrelated object (`r gam$intercept`) (camera was treatment-coded with the standard-quality webcam as the reference level, so the intercept reflects the standard-quality condition and the camera coefficient reflects the difference between the high- and standard-quality webcams). Contrary to H1a, cohort-dominant bins were less frequent with the high-quality webcam than with the standard-quality webcam (`r gam$camera`). Because H1a predicted a difference in the opposite direction, the one-tailed test of H1a was not significant (`r gam$camera_p_one`). The ordered-factor model yielded the same estimate (`r gam$camera_ord`). Note that these estimates summarise differences in cohort competition over the full analysis window on the modelled log-odds scale.
+
+*Timecourse of cohort competition.* @tbl-gamm-unordered and @tbl-gamm-ordered summarise the parametric and smooth terms of the unordered- and ordered-factor models. The time smooths for both the standard-quality (`r gam$smooth_std$stat`) and the high-quality webcam (`r gam$smooth_hq$stat`) were significant, indicating that the preference for the cohort over the unrelated object changed over time in both conditions (with their effective degrees of freedom indicating departures from linearity).
+
+The curves predicted by the model are displayed in @fig-gamm A. In both conditions, the proportion of cohort-dominant bins was close to 50% shortly after word onset, rose to a peak, and then declined. The curve for the standard-quality webcam rose earlier and peaked at about `r gam$peak_std$pct`% (around `r gam$peak_std$time` ms), whereas the curve for the high-quality webcam peaked at about `r gam$peak_hq$pct`% (around `r gam$peak_hq$time` ms). In the ordered-factor model (@tbl-gamm-ordered), the high-quality terms directly estimate the difference from the standard webcam. The difference smooth for the high-quality webcam was not statistically significant (`r gam$diff_smooth_ord`), providing no evidence that the shape of the timecourse differed between webcams.
+
+@fig-diff-sim shows the difference between the two webcams' predicted curves (high- minus standard-quality) from the ordered-factor model, with simultaneous 95% confidence intervals [@krause2024], Bonferroni-corrected for `r gam$diff_sim$n_comparisons` difference smooth ($\alpha$ = `r gam$diff_sim$alpha`; critical value = `r gam$diff_sim$crit`). Because this curve includes both the overall (parametric) difference between webcams and the difference smooth, it can reveal reliable differences even when the difference smooth alone is not significant. The simultaneous interval excluded zero between `r gam$diff_sim$windows`, indicating `r gam$diff_sim$direction` during that period.
+
+```{r}
+#| label: fig-diff-sim
+#| fig-cap: !expr paste0("Difference between the predicted curves for the high- and standard-quality webcams (log-odds of a cohort-dominant bin) from the ordered-factor GAMM. The grey band is the simultaneous 95% CI (Bonferroni-corrected for ", gam$diff_sim$n_comparisons, " comparison); dashed lines show pointwise 95% CIs. The shaded region marks where the simultaneous CI excludes zero.")
+#| eval: true
+#| echo: false
+#| cache: false
+#| out-width: 80%
+knitr::include_graphics(here::here("Output", "Expt1", "diff_curve_simultaneous.png"))
+```
+
+```{r}
+#| label: tbl-gamm-unordered
+#| tbl-cap: "GAMM with an unordered camera factor: parametric and smooth terms (Experiment 1)"
+#| eval: true
+#| echo: false
+#| cache: false
+source(here::here("R", "tables.R"))
+gamm_model_table(gres, "unordered")
+```
+
+```{r}
+#| label: tbl-gamm-ordered
+#| tbl-cap: "GAMM with an ordered camera factor: parametric and smooth terms (Experiment 1)"
+#| eval: true
+#| echo: false
+#| cache: false
+gamm_model_table(gres, "ordered")
+```
+
+### Onset Effects (H1b)
+
+*Temporal onsets.* The temporal onset of interest was defined as the earliest point at which the GAMM-predicted curves for the two webcam conditions diverged. To estimate difference-curve onsets, we simulated difference curves directly from the fitted model (on the modelled log-odds scale; 10,000 simulations). Onsets were then obtained from each simulated difference curve as the first time point at which the difference between conditions was reliably greater than its predicted value at word onset. Because the direction of a divergence could not be assumed, both directions were examined. This departs from the Stage 1 plan, which compared the onsets of the two conditions' curves; that preregistered comparison is reported below.
+
+For the standard- minus high-quality contrast (@fig-gamm E), the curves were estimated to diverge at `r gam$div_std_minus_hq$text`, with more cohort-dominant bins for the standard-quality webcam (no onset was detected in `r gam$div_std_minus_hq$undetected`% of simulations). The ordered-factor model gave a similar estimate (`r gam$div_std_minus_hq_ord$text`; `r gam$div_std_minus_hq_ord$undetected`% undetected). In the direction predicted by H1b (high- minus standard-quality), onsets were detected only late in the window (`r gam$div_hq_minus_std$text`) and not at all in `r gam$div_hq_minus_std$undetected`% of simulations (ordered model: `r gam$div_hq_minus_std_ord$text`; `r gam$div_hq_minus_std_ord$undetected`% undetected), reflecting the late crossover of the two curves rather than an earlier divergence for the high-quality webcam. H1b was therefore not supported.
+
+*Preregistered onset comparison.* Following the Stage 1 plan, we also estimated the onset of each condition's curve (the first time point at which it was reliably greater than its predicted value at word onset) and compared them by subtracting paired onset times across simulation draws. The onset was `r gam$onset_std` for the standard-quality webcam (@fig-gamm B) and `r gam$onset_hq` for the high-quality webcam (@fig-gamm C). The high-quality webcam's onset was later, but this difference was not significant (`r gam$onset_diff$text`, @fig-gamm D; ordered model: `r gam$onset_diff_ord$text`).
+
+```{r}
+#| label: fig-gamm
+#| fig-cap: !expr paste0("Results of the GAMM-based analysis of Experiment 1 (unordered model). The analysed window extended from word onset to ", gam$window[2], " ms after it (", gam$window_audio[1], "–", gam$window_audio[2], " ms after audio-clip onset). (A) Predicted proportions of cohort-dominant time bins (cohort vs. unrelated object) for each webcam condition. Shaded areas represent 95% CIs; crosses represent empirical proportions, averaged across participants. (B, C) Distributions of the estimated onset of the cohort effect for the standard-quality (B) and high-quality (C) webcam. (D) Distribution of the difference between the two onsets (high minus standard quality); the dotted line marks zero. (E) Distribution of the divergence onset, that is, the onset of the difference between the two webcams' curves (standard minus high quality). Frequency counts (y-axis) are the number of simulations with onsets within each ", gam$bin_size, "-ms bin (the analysis bin size), out of 10,000 simulations. Dots and error bars represent medians and 95% HDIs.")
+#| eval: true
+#| echo: false
+#| cache: false
+#| out-width: 100%
+knitr::include_graphics(here::here("Output", "Expt1", "gamm_figure.png"))
+```
+
+### Attrition (Calibration Failure) (H1c)
+
+Of the `r att$n_total` participants who began the study, `r att$failed_total` (`r att$pct_failed_total`%) failed calibration: `r att$high$failed` of `r att$high$n` (`r att$high$pct_failed`%) in the high-quality webcam condition and `r att$standard$failed` of `r att$standard$n` (`r att$standard$pct_failed`%) in the standard-quality webcam condition. Because H1c was directional, it was tested one-tailed ($\alpha$ = `r att$alpha`), with `r att$ci_level`% confidence intervals. The model-estimated probability of passing calibration was `r att$high$pass$est`%, `r att$high$pass$ci`, with the high-quality webcam and `r att$standard$pass$est`%, `r att$standard$pass$ci`, with the standard-quality webcam. Participants using the high-quality webcam were `r att$diff` percentage points more likely to pass calibration, `r att$diff_ci`, `r att$z`, `r att$p`, supporting H1c.
 
 # Experiment 2: Head Stabilization (Chin Rest) vs. No Head Stabilization (No Chin Rest)
 

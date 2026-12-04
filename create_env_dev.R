@@ -20,7 +20,13 @@ required_packages = c(
   "collapse",
   "transformr",
   "ggrain",
-  "glmmTMB"
+  "glmmTMB",
+  "targets",
+  "visNetwork",
+  "janitor",
+  "knitr",
+  "flextable",
+  "officer"
 )
 
 library(rix)

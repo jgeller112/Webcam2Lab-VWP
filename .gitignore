@@ -11,3 +11,6 @@
 **/*_cache/
 **/*_files/
 /_freeze/
+
+# targets pipeline cache (rebuilt by targets::tar_make())
+_targets/

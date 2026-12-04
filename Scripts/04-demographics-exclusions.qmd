@@ -1,0 +1,329 @@
+---
+title: "04-demographics-exclusions"
+execute:
+  warning: false
+  message: false
+---
+
+## Overview
+
+Paper-ready outputs for Experiment 1:
+
+1. A **demographics table** for the final analyzed sample, by condition.
+2. A **Sankey plot** showing participant flow through each exclusion step.
+
+Both read the files saved by `01-load-data.qmd`, `02-filter.qmd`, and
+`03-webgazeR.qmd`, and
+are written to `Output/Expt1/` so the manuscript can include them.
+
+## Load Packages and Data
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(tinytable)
+
+in_dir <- here::here("Data", "Expt1", "Processed")
+out_dir <- here::here("Output", "Expt1")
+dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+
+# final log: participant exclusions from 02 plus eye-tracking exclusions from 03
+exclusion_log <- readRDS(file.path(in_dir, "exclusion_log_final.rds"))
+quest <- readRDS(file.path(in_dir, "quest.rds"))
+
+# Condition labels used in both outputs
+cond_labels <- c(HQC = "High-quality webcam", LQC = "Standard webcam")
+```
+
+## Demographics Table (Final Sample)
+
+```{r}
+final <- exclusion_log %>%
+  dplyr::filter(included) %>%
+  dplyr::select(subject, condition) %>%
+  dplyr::left_join(dplyr::select(quest, -condition), by = "subject")
+
+# n (%) of participants in `d` for whom `x` is TRUE; percent of `denom`
+n_pct <- function(x, denom = length(x)) {
+  n <- sum(x, na.rm = TRUE)
+  sprintf("%d (%.1f)", n, 100 * n / denom)
+}
+
+# Build one column of the table (one condition, or the total)
+describe <- function(d) {
+  yes <- function(v) v %in% "1" # checkbox items are coded "1" when selected
+  # glasses/contacts were only answered by part of the sample, so their
+  # percentages use the number who answered as the denominator
+  n_vision <- sum(!is.na(d$eye_glasses))
+
+  tibble::tribble(
+    ~group, ~row, ~value,
+    "Age", "M (SD)", sprintf("%.1f (%.1f)", mean(d$age), sd(d$age)),
+    "Age", "Range", sprintf("%d–%d", min(d$age), max(d$age)),
+
+    "Ethnicity", "Hispanic or Latino", n_pct(d$ethnicity == "Hispanic or Latino"),
+    "Ethnicity", "Not Hispanic or Latino", n_pct(d$ethnicity == "Not Hispanic or Latino"),
+    "Ethnicity", "Decline to state", n_pct(d$ethnicity == "Decline to state"),
+
+    "Race", "White", n_pct(yes(d$race_white)),
+    "Race", "Asian", n_pct(yes(d$race_asian)),
+    "Race", "Black or African American", n_pct(yes(d$race_black_african_american)),
+    "Race", "American Indian or Alaska Native", n_pct(yes(d$race_american_indian_alaska_native)),
+    "Race", "Native Hawaiian or Other Pacific Islander", n_pct(yes(d$race_native_hawaiian_pacific_islander)),
+    "Race", "More than one race", n_pct(yes(d$race_more_than_one)),
+    "Race", "Decline to state", n_pct(yes(d$race_decline_to_state)),
+
+    "Dialect region", "New England", n_pct(d$dialect == "New England"),
+    "Dialect region", "Midwestern", n_pct(d$dialect == "Midwestern"),
+    "Dialect region", "Pacific Northwest", n_pct(d$dialect == "Pacific northwest"),
+    "Dialect region", "Pacific Southwest", n_pct(d$dialect == "Pacific southwest"),
+    "Dialect region", "Southern", n_pct(d$dialect == "Southern"),
+    "Dialect region", "Southwestern", n_pct(d$dialect == "Southwestern"),
+    "Dialect region", "Other", n_pct(d$dialect == "__other"),
+    "Dialect region", "Do not know", n_pct(d$dialect == "Do not know"),
+
+    "Vision", "High prescription", n_pct(d$high_prescription == "yes"),
+    "Vision", "Wearing glasses", n_pct(yes(d$eye_glasses), n_vision),
+    "Vision", "Wearing contacts", n_pct(yes(d$contacts), n_vision)
+  )
+}
+
+demo_long <- dplyr::bind_rows(
+  describe(dplyr::filter(final, condition == "HQC")) %>% dplyr::mutate(col = "HQC"),
+  describe(dplyr::filter(final, condition == "LQC")) %>% dplyr::mutate(col = "LQC"),
+  describe(final) %>% dplyr::mutate(col = "Total")
+)
+
+demo_tab <- demo_long %>%
+  tidyr::pivot_wider(names_from = col, values_from = value)
+
+# Top row gives each column's n (instead of squeezing it into the headers)
+n_by <- c(table(final$condition), Total = nrow(final))
+demo_tab <- dplyr::bind_rows(
+  tibble::tibble(group = NA_character_, row = "n",
+                 HQC = as.character(n_by["HQC"]),
+                 LQC = as.character(n_by["LQC"]),
+                 Total = as.character(n_by["Total"])),
+  demo_tab
+)
+names(demo_tab)[match(c("HQC", "LQC"), names(demo_tab))] <-
+  c("High quality", "Standard") # sit under a "Webcam" spanner (R/tables.R)
+
+attr(demo_tab, "notes") <- c(
+  "Values are n (%) unless otherwise noted.",
+  "Race items allowed multiple selections, so percentages can sum to more than 100.",
+  sprintf(
+    "Glasses and contacts were answered by %d of %d participants; their percentages are of those who answered.",
+    sum(!is.na(final$eye_glasses)), nrow(final)
+  ),
+  "Sex was asked only in an early version of the questionnaire and is not reported."
+)
+
+write.csv(demo_tab, file.path(out_dir, "demographics_table.csv"), row.names = FALSE)
+# The manuscript reads this and prints it with demo_table() from R/tables.R,
+# which picks a Word-native table for .docx and tinytable for PDF/HTML
+saveRDS(demo_tab, file.path(out_dir, "demographics_table.rds"))
+```
+
+```{r}
+#| label: tbl-demographics
+#| tbl-cap: "Participant demographics for the final analyzed sample in Experiment 1."
+source(here::here("R", "tables.R"))
+
+demo_table(demo_tab)
+```
+
+```{r}
+save_tt(demo_tinytable(demo_tab, attr(demo_tab, "notes")),
+        file.path(out_dir, "demographics_table.html"), overwrite = TRUE)
+```
+
+## Exclusion Sankey Plot
+
+Participants flow left to right through each exclusion step in the order
+applied in `02-filter.qmd` and `03-webgazeR.qmd`. Steps that excluded
+nobody are left out. At each step, excluded participants branch
+off the main flow (high-quality webcam upward, standard webcam downward);
+ribbons are colored by condition.
+
+```{r}
+cond_cols <- c(HQC = "#257de0", LQC = "#f47230")
+
+# All exclusion steps, in the order applied (02, then 03)
+all_steps <- c(
+  "Calibration", "Accuracy", "English",
+  "Sampling rate", "Out of bounds", "Too few trials"
+)
+# Label for the excluded branch at each step
+step_labels <- c(
+  Calibration = "Failed calibration",
+  Accuracy = "Accuracy < 80%",
+  English = "Non-native English",
+  `Sampling rate` = "Sampling rate < 30 Hz",
+  `Out of bounds` = "> 30% gaze off screen",
+  `Too few trials` = "< 40 usable trials"
+)
+# Label for who remains after each step
+kept_labels <- c(
+  Calibration = "Passed calibration",
+  Accuracy = "Accuracy ≥ 80%",
+  English = "Native English",
+  `Sampling rate` = "Sampling rate ≥ 30 Hz",
+  `Out of bounds` = "≤ 30% off screen",
+  `Too few trials` = "≥ 40 usable trials"
+)
+
+# Only draw steps that excluded someone
+steps <- all_steps[all_steps %in% exclusion_log$excluded_at]
+main_labels <- c("Recruited", kept_labels[steps])
+main_labels[length(main_labels)] <- "Final sample"
+
+# Count of remaining participants (by condition) entering each column, and
+# how many were excluded at each step
+stage_n <- lapply(0:length(steps), function(k) {
+  dropped <- steps[seq_len(k)]
+  exclusion_log %>%
+    dplyr::filter(!excluded_at %in% dropped) %>%
+    dplyr::count(condition, .drop = FALSE)
+})
+excl_n <- lapply(steps, function(s) {
+  exclusion_log %>%
+    dplyr::filter(excluded_at %in% s) %>%
+    dplyr::count(condition, .drop = FALSE)
+})
+
+# ---- Layout --------------------------------------------------------------
+# The main flow runs through the middle (HQC band on top, LQC beneath).
+# At each step, HQC exclusions peel off upward and LQC exclusions downward,
+# so no ribbons cross.
+node_w <- 0.10
+gap <- 2 # vertical gap between the HQC and LQC bands (participants)
+drop <- 14 # distance between the main flow and the exclusion nodes
+
+# Main node in column i: HQC band on top, LQC band beneath (y = 0 downward)
+main_bands <- function(i) {
+  n <- stage_n[[i]]
+  h <- n$n[n$condition == "HQC"]
+  l <- n$n[n$condition == "LQC"]
+  tibble::tibble(
+    col = i, node = "main", condition = c("HQC", "LQC"),
+    ymax = c(0, -(h + gap)), ymin = c(-h, -(h + gap + l))
+  )
+}
+# Exclusion nodes entering column i (i >= 2): HQC above, LQC below
+excl_bands <- function(i) {
+  n <- excl_n[[i - 1]]
+  h <- n$n[n$condition == "HQC"]
+  l <- n$n[n$condition == "LQC"]
+  main_bottom <- min(main_bands(i)$ymin)
+  tibble::tibble(
+    col = i, node = "excl", condition = c("HQC", "LQC"),
+    ymax = c(drop + h, main_bottom - drop),
+    ymin = c(drop, main_bottom - drop - l)
+  )
+}
+
+bands <- dplyr::bind_rows(
+  lapply(seq_along(stage_n), main_bands),
+  lapply(2:length(stage_n), excl_bands)
+) %>%
+  dplyr::filter(ymax > ymin) # skip empty bands (e.g., 0 excluded)
+
+# ---- Ribbons: from each source band to the next column ------------------
+sigmoid_ribbon <- function(x0, x1, y0_top, y0_bot, y1_top, y1_bot, id) {
+  t <- seq(0, 1, length.out = 60)
+  s <- (1 - cos(pi * t)) / 2 # smooth S-curve
+  x <- x0 + (x1 - x0) * t
+  tibble::tibble(
+    id = id,
+    x = c(x, rev(x)),
+    y = c(y0_top + (y1_top - y0_top) * s, rev(y0_bot + (y1_bot - y0_bot) * s))
+  )
+}
+
+ribbons <- list()
+for (i in seq_len(length(stage_n) - 1)) {
+  for (cnd in c("HQC", "LQC")) {
+    s <- dplyr::filter(bands, col == i, node == "main", condition == cnd)
+    keep <- dplyr::filter(bands, col == i + 1, node == "main", condition == cnd)
+    lost <- dplyr::filter(bands, col == i + 1, node == "excl", condition == cnd)
+    n_lost <- if (nrow(lost)) lost$ymax - lost$ymin else 0
+    # HQC: excluded slice leaves from the top of the band; LQC: from the bottom
+    if (cnd == "HQC") {
+      keep_src <- c(s$ymax - n_lost, s$ymin)
+      lost_src <- c(s$ymax, s$ymax - n_lost)
+    } else {
+      keep_src <- c(s$ymax, s$ymin + n_lost)
+      lost_src <- c(s$ymin + n_lost, s$ymin)
+    }
+    ribbons[[length(ribbons) + 1]] <- sigmoid_ribbon(
+      i + node_w / 2, i + 1 - node_w / 2,
+      keep_src[1], keep_src[2], keep$ymax, keep$ymin, paste(i, cnd, "keep")
+    ) %>% dplyr::mutate(condition = cnd)
+    if (n_lost > 0) {
+      ribbons[[length(ribbons) + 1]] <- sigmoid_ribbon(
+        i + node_w / 2, i + 1 - node_w / 2,
+        lost_src[1], lost_src[2], lost$ymax, lost$ymin, paste(i, cnd, "lost")
+      ) %>% dplyr::mutate(condition = cnd)
+    }
+  }
+}
+ribbons <- dplyr::bind_rows(ribbons)
+
+# ---- Labels -------------------------------------------------------------
+fmt_counts <- function(n) {
+  sprintf("N = %d (HQC %d, LQC %d)", sum(n$n),
+          n$n[n$condition == "HQC"], n$n[n$condition == "LQC"])
+}
+top_y <- max(bands$ymax) + 6
+main_text <- tibble::tibble(
+  x = seq_along(stage_n),
+  y = top_y,
+  label = paste0(unname(main_labels), "\n", vapply(stage_n, fmt_counts, ""))
+)
+excl_text <- bands %>%
+  dplyr::filter(node == "excl") %>%
+  dplyr::mutate(
+    x = col + node_w / 2 + 0.03,
+    y = (ymax + ymin) / 2,
+    label = sprintf("%s: %s n = %d",
+                    gsub("\n", " ", step_labels[steps[col - 1]]),
+                    condition, round(ymax - ymin))
+  )
+
+sankey <- ggplot() +
+  geom_polygon(
+    data = ribbons,
+    aes(x, y, group = id, fill = condition),
+    alpha = 0.35
+  ) +
+  geom_rect(
+    data = bands,
+    aes(xmin = col - node_w / 2, xmax = col + node_w / 2,
+        ymin = ymin, ymax = ymax, fill = condition)
+  ) +
+  geom_text(
+    data = main_text, aes(x, y, label = label),
+    vjust = 0, size = 3.3, lineheight = 0.95
+  ) +
+  geom_text(
+    data = excl_text, aes(x, y, label = label),
+    hjust = 0, size = 3, colour = "grey25"
+  ) +
+  scale_fill_manual(values = cond_cols, labels = cond_labels, name = NULL) +
+  scale_x_continuous(expand = expansion(add = c(0.35, 1.0))) +
+  scale_y_continuous(expand = expansion(mult = c(0.03, 0.12))) +
+  theme_void(base_size = 11) +
+  theme(
+    legend.position = "bottom",
+    plot.margin = margin(10, 10, 10, 10)
+  )
+
+sankey
+
+ggsave(file.path(out_dir, "exclusion_sankey.png"), sankey,
+       width = 11, height = 5.5, dpi = 300, bg = "white")
+ggsave(file.path(out_dir, "exclusion_sankey.pdf"), sankey,
+       width = 11, height = 5.5, device = cairo_pdf)
+```
