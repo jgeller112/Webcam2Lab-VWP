@@ -24,8 +24,7 @@ Preprocessing and Exclusions"):
    looks to the target, cohort, and unrelated images.
 6. **Time-lock** gaze to the onset of the spoken word (audio onset + 100 ms
    of leading silence in each clip).
-7. **Minimum trials**: remove participants with fewer than 40 usable trials
-   (**currently switched off**).
+7. **Minimum trials**: remove participants with fewer than 40 usable trials.
 
 Input is the output of `02-filter.qmd`: practice trials removed, and
 participants who failed calibration, accuracy, or the English criterion
@@ -64,9 +63,9 @@ sr_threshold <- 30 # Hz; participants and trials below this are removed
 rt_sd <- 2.5 # RT outliers: beyond 2.5 SD of each participant's mean
 oob_max <- 30 # % of samples off screen allowed per trial / participant
 min_trials <- 40 # usable trials needed per participant
-# The < 40 usable trials exclusion is switched OFF for now (participants it
-# would remove are still listed in step 7). Set to TRUE to apply it.
-apply_min_trials <- FALSE
+# Registered-report rule: remove participants with < 40 usable trials.
+# Set to FALSE to list them without excluding (sensitivity check).
+apply_min_trials <- TRUE
 
 cond_cols <- c(HQC = "#257de0", LQC = "#f47230")
 cond_labels <- c(HQC = "High-quality webcam", LQC = "Standard webcam")
@@ -357,8 +356,8 @@ summary(gaze_aoi$RT_audio)
 ## 7. Minimum Usable Trials
 
 The registered report removes participants with fewer than 40 usable
-trials. **This rule is currently switched off** (`apply_min_trials <-
-FALSE` at the top); the participants it would remove are listed below.
+trials (after all trial-level exclusions). The rule is applied when
+`apply_min_trials` (set at the top) is `TRUE`, as it is by default.
 
 ```{r}
 trials_per_subject <- gaze_aoi %>%

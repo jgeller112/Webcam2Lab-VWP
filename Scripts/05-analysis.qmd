@@ -226,7 +226,9 @@ summary(o1)
 From the ordered-factor model: the difference between the high-quality and
 standard webcam curves over time (parametric camera term + the
 high-quality difference smooth), on the log-odds scale, with
-**simultaneous** 95% confidence intervals (Krause et al., 2024). A
+**simultaneous** 95% confidence intervals (Krause et al., 2024), computed
+with `itsadug::get_difference(sim.ci = TRUE)` as planned in the Stage 1
+report. A
 simultaneous interval covers the whole curve at once, so time windows
 where it excludes 0 can be read as significant without inflating error
 across time points. As planned in the Stage 1 report, α is Bonferroni-
@@ -237,36 +239,34 @@ corrected for the number of difference smooths tested; this model has one
 n_comparisons <- 1 # difference smooths tested: high quality vs. standard
 alpha_bonf <- 0.05 / n_comparisons
 
-diff_grid <- data.frame(
-  time = seq(min(gamm_dat$time), max(gamm_dat$time), length.out = 200),
-  camera_ord = factor("HighQuality", levels = levels(gamm_dat$camera_ord),
-                      ordered = TRUE),
-  participant = gamm_dat$participant[1] # random effects are zeroed out below
+# {itsadug}: difference between the two webcams' curves (High quality -
+# Standard), random effects removed, with simultaneous CIs (Simpson's
+# method: unconditional posterior covariance, 10,000 draws). `f` sets the
+# CI level, so the Bonferroni-corrected alpha enters through `f`.
+f_bonf <- qnorm(1 - alpha_bonf / 2)
+
+set.seed(1)
+diff_itsadug <- get_difference(
+  o1,
+  comp = list(camera_ord = c("HighQuality", "Standard")),
+  cond = list(time = seq(min(gamm_dat$time), max(gamm_dat$time),
+                         length.out = 200)), # >= 200 points for sim.ci
+  rm.ranef = TRUE,
+  sim.ci = TRUE,
+  f = f_bonf,
+  print.summary = FALSE
 )
 
-Xp <- predict(o1, newdata = diff_grid, type = "lpmatrix")
-# keep only the columns that make up the High quality - Standard difference
-diff_cols <- grepl("camera_ordHighQuality", colnames(Xp)) &
-  !grepl("participant", colnames(Xp))
-Xd <- Xp[, diff_cols, drop = FALSE]
+# simultaneous critical value implied by itsadug's interval (sim.CI / SE)
+crit <- unname(median(diff_itsadug$sim.CI / (diff_itsadug$CI / f_bonf)))
 
-V <- vcov(o1, unconditional = TRUE)[diff_cols, diff_cols]
-fit <- drop(Xd %*% coef(o1)[diff_cols])
-se <- sqrt(rowSums((Xd %*% V) * Xd))
-
-# simultaneous critical value from 10,000 posterior draws
-set.seed(1)
-sims <- MASS::mvrnorm(10000, mu = rep(0, ncol(V)), Sigma = V)
-max_dev <- apply(abs((Xd %*% t(sims)) / se), 2, max)
-crit <- unname(quantile(max_dev, 1 - alpha_bonf))
-
-diff_curve <- diff_grid %>%
-  dplyr::select(time) %>%
-  dplyr::mutate(
-    fit = fit, se = se,
-    lower_sim = fit - crit * se, upper_sim = fit + crit * se,
-    lower_pw = fit - qnorm(1 - alpha_bonf / 2) * se,
-    upper_pw = fit + qnorm(1 - alpha_bonf / 2) * se,
+diff_curve <- diff_itsadug %>%
+  dplyr::transmute(
+    time,
+    fit = difference,
+    se = CI / f_bonf,
+    lower_sim = difference - sim.CI, upper_sim = difference + sim.CI,
+    lower_pw = difference - CI, upper_pw = difference + CI,
     sig = lower_sim > 0 | upper_sim < 0
   )
 
@@ -512,8 +512,8 @@ kable(smooth_table, digits = 3)
 
 ```{r}
 #| label: fig-gamm-results
-#| fig-width: 12
-#| fig-height: 7.5
+#| fig-width: 10
+#| fig-height: 11
 library(patchwork)
 
 # (A) model-predicted curves + empirical means (averaged across participants)
@@ -599,16 +599,17 @@ panel_e <- ggplot(dplyr::filter(dv$samples, !is.na(time)), aes(time)) +
   theme_minimal(base_size = 11) +
   theme(panel.grid.minor = element_blank(), plot.title = element_text(size = 11))
 
-gamm_fig <- panel_a / (panel_b | panel_c | panel_d | panel_e) +
-  plot_layout(heights = c(1.3, 1)) +
+# A across the top; B-E as a 2 x 2 grid underneath
+gamm_fig <- panel_a / ((panel_b | panel_c) / (panel_d | panel_e)) +
+  plot_layout(heights = c(1, 1.7)) +
   plot_annotation(tag_levels = "A") &
   theme(plot.tag = element_text(face = "bold"))
 gamm_fig
 
 ggsave(file.path(out_dir, "gamm_figure.png"), gamm_fig,
-       width = 12, height = 7.5, dpi = 300, bg = "white")
+       width = 10, height = 11, dpi = 300, bg = "white")
 ggsave(file.path(out_dir, "gamm_figure.pdf"), gamm_fig,
-       width = 12, height = 7.5, device = cairo_pdf)
+       width = 10, height = 11, device = cairo_pdf)
 ```
 
 ```{r}

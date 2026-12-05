@@ -203,7 +203,7 @@ Only trials on which the participant responded (timeouts are not included).
 Same columns as `exclusion_log.csv`. `excluded_at` can also be
 `Sampling rate` (participant mean < 30 Hz), `Out of bounds` (> 30% of gaze
 samples off screen), or `Too few trials` (< 40 usable trials after all
-trial-level exclusions; this rule is currently switched off in
+trial-level exclusions; can be switched off for a sensitivity check in
 `03-webgazeR.qmd`).
 
 ### `gaze_aoi.rds`

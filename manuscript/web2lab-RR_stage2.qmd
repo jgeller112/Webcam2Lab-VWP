@@ -262,7 +262,8 @@ Once the models are fit, we will extract predicted gaze curves for each conditio
 #| lst-cap: R packages to load
 # load packages
 library(mgcv) # fit GAMMs (bam)
-library(itsadug) # start_event() for the AR(1) model
+library(itsadug) # start_event() for the AR(1) model; get_difference() for
+                 # difference curves with simultaneous CIs
 library(onsets) # onset latencies and onset differences
 library(marginaleffects) # predicted probabilities and differences (attrition)
 ```
@@ -362,6 +363,26 @@ onsets_comp_ord <- get_onsets(model = o1, time_var = "time",
                               n_samples = 10000, seed = 1)
 ```
 
+```{r}
+#| eval: false
+#| lst-label: lst-diff-sim
+#| lst-cap: Difference curve with simultaneous CIs using {itsadug} (ordered model)
+# Bonferroni-corrected alpha for the number of difference smooths tested
+n_comparisons <- 1
+alpha_bonf <- 0.05 / n_comparisons
+
+set.seed(1)
+diff_sim <- get_difference(o1,
+  comp = list(camera_ord = c("HighQuality", "Standard")),
+  cond = list(time = seq(0, 1000, length.out = 200)),
+  rm.ranef = TRUE,                     # exclude participant random effects
+  sim.ci = TRUE,                       # simultaneous CIs
+  f = qnorm(1 - alpha_bonf / 2))       # CI level (Bonferroni-corrected)
+
+# time windows where the simultaneous CI excludes zero
+sig <- with(diff_sim, difference - sim.CI > 0 | difference + sim.CI < 0)
+```
+
 \normalsize
 
 #### Attrition (Calibration Failure) (H1c)
@@ -428,7 +449,7 @@ knitr::include_graphics(here::here("Output", "Expt1", "vwp_curves.png"))
 
 The curves predicted by the model are displayed in @fig-gamm A. In both conditions, the proportion of cohort-dominant bins was close to 50% shortly after word onset, rose to a peak, and then declined. The curve for the standard-quality webcam rose earlier and peaked at about `r gam$peak_std$pct`% (around `r gam$peak_std$time` ms), whereas the curve for the high-quality webcam peaked at about `r gam$peak_hq$pct`% (around `r gam$peak_hq$time` ms). In the ordered-factor model (@tbl-gamm-ordered), the high-quality terms directly estimate the difference from the standard webcam. The difference smooth for the high-quality webcam was not statistically significant (`r gam$diff_smooth_ord`), providing no evidence that the shape of the timecourse differed between webcams.
 
-@fig-diff-sim shows the difference between the two webcams' predicted curves (high- minus standard-quality) from the ordered-factor model, with simultaneous 95% confidence intervals [@krause2024], Bonferroni-corrected for `r gam$diff_sim$n_comparisons` difference smooth ($\alpha$ = `r gam$diff_sim$alpha`; critical value = `r gam$diff_sim$crit`). Because this curve includes both the overall (parametric) difference between webcams and the difference smooth, it can reveal reliable differences even when the difference smooth alone is not significant. The simultaneous interval excluded zero between `r gam$diff_sim$windows`, indicating `r gam$diff_sim$direction` during that period.
+@fig-diff-sim shows the difference between the two webcams' predicted curves (high- minus standard-quality) from the ordered-factor model, with simultaneous 95% confidence intervals [@krause2024] computed with `get_difference()` from {itsadug} [@itsadug] (see @lst-diff-sim), Bonferroni-corrected for `r gam$diff_sim$n_comparisons` difference smooth ($\alpha$ = `r gam$diff_sim$alpha`; critical value = `r gam$diff_sim$crit`). Because this curve includes both the overall (parametric) difference between webcams and the difference smooth, it can reveal reliable differences even when the difference smooth alone is not significant. The simultaneous interval excluded zero between `r gam$diff_sim$windows`, indicating `r gam$diff_sim$direction` during that period.
 
 ```{r}
 #| label: fig-diff-sim
