@@ -115,6 +115,32 @@ agg_eye_data <- read.csv(
 )
 ```
 
+### Add 69LQC (run under a different Gorilla experiment)
+
+Participant 69LQC (private ID 17047390) was run with the standard-quality
+webcam but, by mistake, through Gorilla experiment 298810, where they
+were given the public ID "1NCR". Their gaze files are already in the
+uploads folder (gaze is matched on the private ID). Here we append their
+task data to the main export and relabel the public ID as "69LQC" so the
+condition is coded correctly. The raw Gorilla files are left unchanged.
+
+```{r}
+relabel_ids <- c("1NCR" = "69LQC")
+
+extra_tasks <- read.csv(
+  here::here("Data", "Expt1", "Questionaires", "data_exp_298810-vall_tasks.csv"),
+  # same columns as the main export: read with the same types so the
+  # two stack cleanly
+  colClasses = vapply(agg_eye_data, function(x) class(x)[1], character(1))
+) %>%
+  dplyr::filter(Participant.Public.ID %in% names(relabel_ids)) %>%
+  dplyr::mutate(Participant.Public.ID = unname(relabel_ids[Participant.Public.ID]))
+
+stopifnot(identical(names(extra_tasks), names(agg_eye_data)), nrow(extra_tasks) > 0)
+
+agg_eye_data <- dplyr::bind_rows(agg_eye_data, extra_tasks)
+```
+
 ### Clean, filter, and rename the trial-level fields
 
 We keep only the rows logged during the eye-tracking display (`ET`) where
@@ -246,6 +272,40 @@ agg_quest_data <- read.csv(
     "data_exp_272183-vall_questionnaires.csv"
   )
 )
+```
+
+The 69LQC questionnaire (see above) comes from experiment 298810, whose
+export has one row per participant with each column prefixed by its
+questionnaire node (e.g. `questionnaire-rusc response-9 ...`). We keep the
+demographics node, strip the prefix so the columns match the main export,
+relabel the public ID, and append it.
+
+```{r}
+extra_quest <- read.csv(
+  here::here("Data", "Expt1", "Questionaires", "data_exp_298810-vall_questionnaires.csv"),
+  check.names = FALSE, colClasses = "character"
+)
+demo_prefix <- "questionnaire-rusc " # the "Questionnaire (new)" node
+extra_quest <- extra_quest[extra_quest$`Participant Public ID` %in% names(relabel_ids), ]
+extra_quest <- extra_quest[, !grepl("^questionnaire-", names(extra_quest)) |
+                             startsWith(names(extra_quest), demo_prefix)]
+names(extra_quest) <- sub(demo_prefix, "", names(extra_quest), fixed = TRUE)
+extra_quest <- extra_quest %>%
+  janitor::clean_names() %>%
+  dplyr::mutate(participant_public_id = unname(relabel_ids[participant_public_id]))
+
+stopifnot(nrow(extra_quest) == length(relabel_ids),
+          all(extra_quest$task_name == "Questionnaire (new)"))
+
+# Stack as character (first_answer() and later steps convert types)
+agg_quest_data <- agg_quest_data %>%
+  janitor::clean_names() %>%
+  dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
+
+# every 69LQC column must exist in the main export
+stopifnot(all(names(extra_quest) %in% names(agg_quest_data)))
+
+agg_quest_data <- dplyr::bind_rows(agg_quest_data, extra_quest)
 ```
 
 ```{r}

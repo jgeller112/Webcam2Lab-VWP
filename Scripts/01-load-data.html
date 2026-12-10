@@ -1,0 +1,2049 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.10.18">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>01-data-load</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="01-load-data_files/libs/clipboard/clipboard.min.js"></script>
+<script src="01-load-data_files/libs/quarto-html/quarto.js" type="module"></script>
+<script src="01-load-data_files/libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="01-load-data_files/libs/quarto-html/popper.min.js"></script>
+<script src="01-load-data_files/libs/quarto-html/tippy.umd.min.js"></script>
+<script src="01-load-data_files/libs/quarto-html/anchor.min.js"></script>
+<link href="01-load-data_files/libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="01-load-data_files/libs/quarto-html/quarto-syntax-highlighting-64a204ab8560d761af7679ceaba22944.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="01-load-data_files/libs/bootstrap/bootstrap.min.js"></script>
+<link href="01-load-data_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="01-load-data_files/libs/bootstrap/bootstrap-917079515d91bccb85b543faf8aa8bb6.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+
+
+</head>
+
+<body class="fullcontent quarto-light">
+
+<div id="quarto-content" class="page-columns page-rows-contents page-layout-article">
+
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">01-data-load</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="overview" class="level2">
+<h2 class="anchored" data-anchor-id="overview">Overview</h2>
+<p>This script loads and tidies the raw data exported from Gorilla for the webcam-based Visual World Paradigm (VWP) study. There are three data sources:</p>
+<ol type="1">
+<li><strong>Gaze data</strong> — per-frame webcam eye-tracking samples (one CSV per participant/session, uploaded as a “screen” recording), merged into a single tidy data frame with <code>webgazeR::merge_webcam_files()</code>.</li>
+<li><strong>Behavioral data</strong> — trial-level accuracy, reaction time, and display metadata exported as one combined task CSV.</li>
+<li><strong>Questionnaire data</strong> — one-time, per-participant demographics (age, sex, dialect, race/ethnicity, vision correction, etc.) exported as its own CSV.</li>
+</ol>
+<p>The output of this script (<code>edat</code>, <code>emstr</code>, <code>audio_rt</code>, <code>quest</code>, <code>trial_data</code>) feeds the downstream cleaning/analysis scripts.</p>
+</section>
+<section id="load-packages" class="level2">
+<h2 class="anchored" data-anchor-id="load-packages">Load Packages</h2>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">options</span>(<span class="at">stringsAsFactors =</span> <span class="cn">FALSE</span>) <span class="co"># never auto-convert strings to factors on import</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">options</span>(<span class="st">"scipen"</span> <span class="ot">=</span> <span class="dv">100</span>, <span class="st">"digits"</span> <span class="ot">=</span> <span class="dv">10</span>) <span class="co"># print RTs/timestamps in full instead of scientific notation</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="co"># webgazeR is not on CRAN - install once from GitHub if needed:</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co"># install.packages("remotes")</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="co"># remotes::install_github("jgeller112/webgazeR")</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(webgazeR) <span class="co"># merges/processes raw Gorilla webcam gaze files</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(dplyr) <span class="co"># data wrangling</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(tidyr) <span class="co"># reshaping helpers</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(ggplot2) <span class="co"># plotting (used in later scripts)</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(knitr) <span class="co"># kable() for nicer table output in this document</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(tinytable)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</section>
+<section id="load-and-merge-webcam-gaze-data" class="level2">
+<h2 class="anchored" data-anchor-id="load-and-merge-webcam-gaze-data">Load and Merge Webcam Gaze Data</h2>
+<section id="find-the-raw-per-participant-gaze-files" class="level3">
+<h3 class="anchored" data-anchor-id="find-the-raw-per-participant-gaze-files">Find the raw per-participant gaze files</h3>
+<p>Gorilla exports one gaze CSV per uploaded webcam recording, plus a separate calibration CSV per session that we don’t want to analyze.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># All CSVs exported for this task</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>vwp_files <span class="ot">&lt;-</span> <span class="fu">list.files</span>(</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  here<span class="sc">::</span><span class="fu">here</span>(<span class="st">"Data"</span>, <span class="st">"Expt1"</span>, <span class="st">"Raw"</span>, <span class="st">"Eye-tracking"</span>, <span class="st">"uploads"</span>),</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">pattern =</span> <span class="st">"</span><span class="sc">\\</span><span class="st">.csv$"</span>,</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">full.names =</span> <span class="cn">TRUE</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Drop the calibration recordings - we only want the trial gaze data</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>vwp_paths_filtered <span class="ot">&lt;-</span> vwp_files[<span class="sc">!</span><span class="fu">grepl</span>(<span class="st">"calibration"</span>, vwp_files)]</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="fu">kable</span>(<span class="fu">head</span>(<span class="fu">basename</span>(vwp_files)), <span class="at">col.names =</span> <span class="st">"file"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: left;">file</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">272183-15-16519313-task-h2p7-58293588-calibration-3-2.csv</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">272183-15-16519313-task-h2p7-58293588-calibration-40-2.csv</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">272183-15-16519313-task-h2p7-58293588-labbvwp-collection-10-4.csv</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">272183-15-16519313-task-h2p7-58293588-labbvwp-collection-11-4.csv</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">272183-15-16519313-task-h2p7-58293588-labbvwp-collection-12-4.csv</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">272183-15-16519313-task-h2p7-58293588-labbvwp-collection-13-4.csv</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+<section id="merge-the-per-participant-files-into-one-tidy-data-frame" class="level3">
+<h3 class="anchored" data-anchor-id="merge-the-per-participant-files-into-one-tidy-data-frame">Merge the per-participant files into one tidy data frame</h3>
+<p><code>col_map</code> tells <code>merge_webcam_files()</code> which raw Gorilla column names correspond to subject ID, trial number, timestamp, and the normalized (0-1) gaze coordinates. <code>screen_index = 4</code> selects the recording screen that contains the VWP display (Gorilla numbers each screen shown to participants, and the eye-tracking screen is the 4th).</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Gorilla writes gaze files as full paths, so working directory doesn't</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="co"># strictly matter here, but merge_webcam_files() expects it to be set to</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="co"># the folder containing the uploads. Switch there just for this call and</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co"># switch back afterwards (leaving it changed makes knitr warn).</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>old_wd <span class="ot">&lt;-</span> <span class="fu">setwd</span>(here<span class="sc">::</span><span class="fu">here</span>(<span class="st">"Data"</span>, <span class="st">"Expt1"</span>, <span class="st">"Raw"</span>, <span class="st">"Eye-tracking"</span>, <span class="st">"uploads"</span>))</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>edat <span class="ot">&lt;-</span> <span class="fu">merge_webcam_files</span>(</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>  vwp_paths_filtered,</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">screen_index =</span> <span class="dv">4</span>,</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">kind =</span> <span class="st">"gorilla"</span>,</span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>  <span class="at">col_map =</span> <span class="fu">list</span>(</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">subject =</span> <span class="st">"`Participant Private ID`"</span>,</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Trial Number (not Spreadsheet Index, which is offset by 4-6 and</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>    <span class="co"># differs across participants) so gaze trials line up with the</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>    <span class="co"># behavioral trial numbers in the task export</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>    <span class="at">trial =</span> <span class="st">"`Trial Number`"</span>,</span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>    <span class="at">time =</span> <span class="st">"Elapsed"</span>,</span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>    <span class="at">x =</span> <span class="st">"`Predicted Gaze X Normalised"</span>,</span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>    <span class="at">y =</span> <span class="st">"Predicted Gaze Y Normalised"</span></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a><span class="fu">setwd</span>(old_wd)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">kable</span>(<span class="fu">head</span>(edat))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 12%">
+<col style="width: 8%">
+<col style="width: 7%">
+<col style="width: 18%">
+<col style="width: 18%">
+<col style="width: 18%">
+<col style="width: 15%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">subject</th>
+<th style="text-align: left;">trial</th>
+<th style="text-align: right;">time</th>
+<th style="text-align: right;">x</th>
+<th style="text-align: right;">y</th>
+<th style="text-align: right;">screen_index</th>
+<th style="text-align: left;">type</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0.5881694710</td>
+<td style="text-align: right;">0.5965970179</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: left;">prediction</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: right;">31</td>
+<td style="text-align: right;">0.5589053120</td>
+<td style="text-align: right;">0.5755876330</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: left;">prediction</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: right;">71</td>
+<td style="text-align: right;">0.5431239066</td>
+<td style="text-align: right;">0.5579833892</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: left;">prediction</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: right;">108</td>
+<td style="text-align: right;">0.5260409144</td>
+<td style="text-align: right;">0.5269649216</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: left;">prediction</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: right;">142</td>
+<td style="text-align: right;">0.5005724688</td>
+<td style="text-align: right;">0.5057137531</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: left;">prediction</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: right;">176</td>
+<td style="text-align: right;">0.4804763501</td>
+<td style="text-align: right;">0.4807069333</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: left;">prediction</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+</section>
+<section id="behavioral-trial-data" class="level2">
+<h2 class="anchored" data-anchor-id="behavioral-trial-data">Behavioral (Trial) Data</h2>
+<section id="read-the-raw-task-level-export" class="level3">
+<h3 class="anchored" data-anchor-id="read-the-raw-task-level-export">Read the raw task-level export</h3>
+<p>This is the combined “tasks” CSV Gorilla produces, containing one row per logged event (display change, response, audio playback, etc.) across all participants.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>agg_eye_data <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>  here<span class="sc">::</span><span class="fu">here</span>(<span class="st">"Data"</span>, <span class="st">"Expt1"</span>, <span class="st">"Questionaires"</span>, <span class="st">"data_exp_272183-vall_tasks.csv"</span>)</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</section>
+<section id="add-69lqc-run-under-a-different-gorilla-experiment" class="level3">
+<h3 class="anchored" data-anchor-id="add-69lqc-run-under-a-different-gorilla-experiment">Add 69LQC (run under a different Gorilla experiment)</h3>
+<p>Participant 69LQC (private ID 17047390) was run with the standard-quality webcam but, by mistake, through Gorilla experiment 298810, where they were given the public ID “1NCR”. Their gaze files are already in the uploads folder (gaze is matched on the private ID). Here we append their task data to the main export and relabel the public ID as “69LQC” so the condition is coded correctly. The raw Gorilla files are left unchanged.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>relabel_ids <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"1NCR"</span> <span class="ot">=</span> <span class="st">"69LQC"</span>)</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>extra_tasks <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  here<span class="sc">::</span><span class="fu">here</span>(<span class="st">"Data"</span>, <span class="st">"Expt1"</span>, <span class="st">"Questionaires"</span>, <span class="st">"data_exp_298810-vall_tasks.csv"</span>),</span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="co"># same columns as the main export: read with the same types so the</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="co"># two stack cleanly</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">colClasses =</span> <span class="fu">vapply</span>(agg_eye_data, <span class="cf">function</span>(x) <span class="fu">class</span>(x)[<span class="dv">1</span>], <span class="fu">character</span>(<span class="dv">1</span>))</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>) <span class="sc">%&gt;%</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">filter</span>(Participant.Public.ID <span class="sc">%in%</span> <span class="fu">names</span>(relabel_ids)) <span class="sc">%&gt;%</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(<span class="at">Participant.Public.ID =</span> <span class="fu">unname</span>(relabel_ids[Participant.Public.ID]))</span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="fu">stopifnot</span>(<span class="fu">identical</span>(<span class="fu">names</span>(extra_tasks), <span class="fu">names</span>(agg_eye_data)), <span class="fu">nrow</span>(extra_tasks) <span class="sc">&gt;</span> <span class="dv">0</span>)</span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>agg_eye_data <span class="ot">&lt;-</span> dplyr<span class="sc">::</span><span class="fu">bind_rows</span>(agg_eye_data, extra_tasks)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</section>
+<section id="clean-filter-and-rename-the-trial-level-fields" class="level3">
+<h3 class="anchored" data-anchor-id="clean-filter-and-rename-the-trial-level-fields">Clean, filter, and rename the trial-level fields</h3>
+<p>We keep only the rows logged during the eye-tracking display (<code>ET</code>) where the event was an actual participant response, then rename Gorilla’s verbose column names to short, analysis-friendly labels.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>emstr <span class="ot">&lt;-</span> agg_eye_data <span class="sc">%&gt;%</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>  janitor<span class="sc">::</span><span class="fu">clean_names</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Keep only the columns needed for accuracy/RT analysis, plus</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>  <span class="co"># object_name (which quadrant image the response/fixation refers to) and</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>  <span class="co"># participant_public_id (encodes condition - see mutate() below)</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">select</span>(</span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    participant_private_id,</span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>    participant_public_id,</span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>    correct,</span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>    spreadsheet_tlpic,</span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>    spreadsheet_trpic,</span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>    spreadsheet_blpic,</span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a>    spreadsheet_brpic,</span>
+<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a>    spreadsheet_trialtype,</span>
+<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a>    spreadsheet_targetword,</span>
+<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a>    display,</span>
+<span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a>    spreadsheet_tlcode,</span>
+<span id="cb7-20"><a href="#cb7-20" aria-hidden="true" tabindex="-1"></a>    spreadsheet_trcode,</span>
+<span id="cb7-21"><a href="#cb7-21" aria-hidden="true" tabindex="-1"></a>    spreadsheet_blcode,</span>
+<span id="cb7-22"><a href="#cb7-22" aria-hidden="true" tabindex="-1"></a>    spreadsheet_brcode,</span>
+<span id="cb7-23"><a href="#cb7-23" aria-hidden="true" tabindex="-1"></a>    reaction_time,</span>
+<span id="cb7-24"><a href="#cb7-24" aria-hidden="true" tabindex="-1"></a>    trial_number,</span>
+<span id="cb7-25"><a href="#cb7-25" aria-hidden="true" tabindex="-1"></a>    response_type,</span>
+<span id="cb7-26"><a href="#cb7-26" aria-hidden="true" tabindex="-1"></a>    object_name,</span>
+<span id="cb7-27"><a href="#cb7-27" aria-hidden="true" tabindex="-1"></a>    response</span>
+<span id="cb7-28"><a href="#cb7-28" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">%&gt;%</span></span>
+<span id="cb7-29"><a href="#cb7-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-30"><a href="#cb7-30" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Restrict to the eye-tracking display, and to rows that record the</span></span>
+<span id="cb7-31"><a href="#cb7-31" aria-hidden="true" tabindex="-1"></a>  <span class="co"># participant's actual response (drops audio/fixation-only log rows)</span></span>
+<span id="cb7-32"><a href="#cb7-32" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">filter</span>(display <span class="sc">==</span> <span class="st">"ET"</span>, response_type <span class="sc">==</span> <span class="st">"response"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb7-33"><a href="#cb7-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-34"><a href="#cb7-34" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Rename Gorilla's verbose spreadsheet column names to short labels</span></span>
+<span id="cb7-35"><a href="#cb7-35" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">rename</span>(</span>
+<span id="cb7-36"><a href="#cb7-36" aria-hidden="true" tabindex="-1"></a>    <span class="st">"TL"</span> <span class="ot">=</span> <span class="st">"spreadsheet_tlpic"</span>, <span class="co"># top-left image</span></span>
+<span id="cb7-37"><a href="#cb7-37" aria-hidden="true" tabindex="-1"></a>    <span class="st">"TR"</span> <span class="ot">=</span> <span class="st">"spreadsheet_trpic"</span>, <span class="co"># top-right image</span></span>
+<span id="cb7-38"><a href="#cb7-38" aria-hidden="true" tabindex="-1"></a>    <span class="st">"BL"</span> <span class="ot">=</span> <span class="st">"spreadsheet_blpic"</span>, <span class="co"># bottom-left image</span></span>
+<span id="cb7-39"><a href="#cb7-39" aria-hidden="true" tabindex="-1"></a>    <span class="st">"BR"</span> <span class="ot">=</span> <span class="st">"spreadsheet_brpic"</span>, <span class="co"># bottom-right image</span></span>
+<span id="cb7-40"><a href="#cb7-40" aria-hidden="true" tabindex="-1"></a>    <span class="st">"targ_loc"</span> <span class="ot">=</span> <span class="st">"object_name"</span>, <span class="co"># which quadrant held the target</span></span>
+<span id="cb7-41"><a href="#cb7-41" aria-hidden="true" tabindex="-1"></a>    <span class="st">"subject"</span> <span class="ot">=</span> <span class="st">"participant_private_id"</span>,</span>
+<span id="cb7-42"><a href="#cb7-42" aria-hidden="true" tabindex="-1"></a>    <span class="st">"trial"</span> <span class="ot">=</span> <span class="st">"trial_number"</span>,</span>
+<span id="cb7-43"><a href="#cb7-43" aria-hidden="true" tabindex="-1"></a>    <span class="st">"acc"</span> <span class="ot">=</span> <span class="st">"correct"</span>,</span>
+<span id="cb7-44"><a href="#cb7-44" aria-hidden="true" tabindex="-1"></a>    <span class="st">"RT"</span> <span class="ot">=</span> <span class="st">"reaction_time"</span></span>
+<span id="cb7-45"><a href="#cb7-45" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">%&gt;%</span></span>
+<span id="cb7-46"><a href="#cb7-46" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-47"><a href="#cb7-47" aria-hidden="true" tabindex="-1"></a>  <span class="co"># RT is read in as character by default; subject/trial are IDs, not</span></span>
+<span id="cb7-48"><a href="#cb7-48" aria-hidden="true" tabindex="-1"></a>  <span class="co"># continuous numbers, so treat them as factors</span></span>
+<span id="cb7-49"><a href="#cb7-49" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
+<span id="cb7-50"><a href="#cb7-50" aria-hidden="true" tabindex="-1"></a>    <span class="at">RT =</span> <span class="fu">as.numeric</span>(RT),</span>
+<span id="cb7-51"><a href="#cb7-51" aria-hidden="true" tabindex="-1"></a>    <span class="at">subject =</span> <span class="fu">as.factor</span>(subject),</span>
+<span id="cb7-52"><a href="#cb7-52" aria-hidden="true" tabindex="-1"></a>    <span class="at">trial =</span> <span class="fu">as.factor</span>(trial),</span>
+<span id="cb7-53"><a href="#cb7-53" aria-hidden="true" tabindex="-1"></a>    <span class="co"># participant_public_id encodes condition as a leading counterbalance</span></span>
+<span id="cb7-54"><a href="#cb7-54" aria-hidden="true" tabindex="-1"></a>    <span class="co"># number followed by a condition code, e.g. "1HQC" -&gt; "HQC"; strip the</span></span>
+<span id="cb7-55"><a href="#cb7-55" aria-hidden="true" tabindex="-1"></a>    <span class="co"># number to recover the condition label</span></span>
+<span id="cb7-56"><a href="#cb7-56" aria-hidden="true" tabindex="-1"></a>    <span class="at">condition =</span> <span class="fu">as.factor</span>(<span class="fu">sub</span>(<span class="st">"^[0-9]+"</span>, <span class="st">""</span>, participant_public_id))</span>
+<span id="cb7-57"><a href="#cb7-57" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">%&gt;%</span></span>
+<span id="cb7-58"><a href="#cb7-58" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-59"><a href="#cb7-59" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Drop columns that are now redundant: participant_public_id's only</span></span>
+<span id="cb7-60"><a href="#cb7-60" aria-hidden="true" tabindex="-1"></a>  <span class="co"># useful content (condition) has been extracted above, and display/</span></span>
+<span id="cb7-61"><a href="#cb7-61" aria-hidden="true" tabindex="-1"></a>  <span class="co"># response_type are constant ("ET"/"response") now that we've filtered</span></span>
+<span id="cb7-62"><a href="#cb7-62" aria-hidden="true" tabindex="-1"></a>  <span class="co"># on them, so they carry no remaining information</span></span>
+<span id="cb7-63"><a href="#cb7-63" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">select</span>(<span class="sc">-</span>participant_public_id, <span class="sc">-</span>display, <span class="sc">-</span>response_type)</span>
+<span id="cb7-64"><a href="#cb7-64" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-65"><a href="#cb7-65" aria-hidden="true" tabindex="-1"></a><span class="fu">kable</span>(<span class="fu">head</span>(emstr))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 4%">
+<col style="width: 1%">
+<col style="width: 5%">
+<col style="width: 4%">
+<col style="width: 5%">
+<col style="width: 4%">
+<col style="width: 9%">
+<col style="width: 10%">
+<col style="width: 8%">
+<col style="width: 8%">
+<col style="width: 8%">
+<col style="width: 8%">
+<col style="width: 3%">
+<col style="width: 2%">
+<col style="width: 4%">
+<col style="width: 4%">
+<col style="width: 4%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">subject</th>
+<th style="text-align: right;">acc</th>
+<th style="text-align: left;">TL</th>
+<th style="text-align: left;">TR</th>
+<th style="text-align: left;">BL</th>
+<th style="text-align: left;">BR</th>
+<th style="text-align: left;">spreadsheet_trialtype</th>
+<th style="text-align: left;">spreadsheet_targetword</th>
+<th style="text-align: left;">spreadsheet_tlcode</th>
+<th style="text-align: left;">spreadsheet_trcode</th>
+<th style="text-align: left;">spreadsheet_blcode</th>
+<th style="text-align: left;">spreadsheet_brcode</th>
+<th style="text-align: right;">RT</th>
+<th style="text-align: left;">trial</th>
+<th style="text-align: left;">targ_loc</th>
+<th style="text-align: left;">response</th>
+<th style="text-align: left;">condition</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">milk.jpg</td>
+<td style="text-align: left;">port.jpg</td>
+<td style="text-align: left;">porch.jpg</td>
+<td style="text-align: left;">torch.jpg</td>
+<td style="text-align: left;">TCRU</td>
+<td style="text-align: left;">milk.jpg</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: left;">R</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: left;">C</td>
+<td style="text-align: right;">1983.1</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">tlpic</td>
+<td style="text-align: left;">milk.jpg</td>
+<td style="text-align: left;">HQC</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">sunrise.jpg</td>
+<td style="text-align: left;">pillar.jpg</td>
+<td style="text-align: left;">pillow.jpg</td>
+<td style="text-align: left;">willow.jpg</td>
+<td style="text-align: left;">TRUU</td>
+<td style="text-align: left;">willow.jpg</td>
+<td style="text-align: left;">R</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: left;">U2</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: right;">1533.0</td>
+<td style="text-align: left;">2</td>
+<td style="text-align: left;">brpic</td>
+<td style="text-align: left;">willow.jpg</td>
+<td style="text-align: left;">HQC</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">pug.jpg</td>
+<td style="text-align: left;">mug.jpg</td>
+<td style="text-align: left;">mud.jpg</td>
+<td style="text-align: left;">cool.jpg</td>
+<td style="text-align: left;">TUUU</td>
+<td style="text-align: left;">cool.jpg</td>
+<td style="text-align: left;">U3</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: left;">U2</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: right;">2398.0</td>
+<td style="text-align: left;">3</td>
+<td style="text-align: left;">brpic</td>
+<td style="text-align: left;">cool.jpg</td>
+<td style="text-align: left;">HQC</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">bite.jpg</td>
+<td style="text-align: left;">knife.jpg</td>
+<td style="text-align: left;">jar.jpg</td>
+<td style="text-align: left;">night.jpg</td>
+<td style="text-align: left;">TRUU</td>
+<td style="text-align: left;">bite.jpg</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: left;">U2</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: left;">R</td>
+<td style="text-align: right;">1683.3</td>
+<td style="text-align: left;">4</td>
+<td style="text-align: left;">tlpic</td>
+<td style="text-align: left;">bite.jpg</td>
+<td style="text-align: left;">HQC</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">funnel.jpg</td>
+<td style="text-align: left;">tunnel.jpg</td>
+<td style="text-align: left;">blanket.jpg</td>
+<td style="text-align: left;">fungus.jpg</td>
+<td style="text-align: left;">TCUU</td>
+<td style="text-align: left;">fungus.jpg</td>
+<td style="text-align: left;">C</td>
+<td style="text-align: left;">U2</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: right;">1783.2</td>
+<td style="text-align: left;">5</td>
+<td style="text-align: left;">brpic</td>
+<td style="text-align: left;">fungus.jpg</td>
+<td style="text-align: left;">HQC</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">seat.jpg</td>
+<td style="text-align: left;">wheel.jpg</td>
+<td style="text-align: left;">gem.jpg</td>
+<td style="text-align: left;">wheat.jpg</td>
+<td style="text-align: left;">TCUU</td>
+<td style="text-align: left;">wheel.jpg</td>
+<td style="text-align: left;">U2</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: left;">C</td>
+<td style="text-align: right;">1141.9</td>
+<td style="text-align: left;">6</td>
+<td style="text-align: left;">trpic</td>
+<td style="text-align: left;">wheel.jpg</td>
+<td style="text-align: left;">HQC</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+</section>
+<section id="extract-audio-onset-times" class="level2">
+<h2 class="anchored" data-anchor-id="extract-audio-onset-times">Extract Audio Onset Times</h2>
+<p>The target word is played as audio partway through each trial. We pull out the timestamp at which playback started for each trial so gaze data can later be time-locked to audio (rather than trial) onset.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>audio_rt <span class="ot">&lt;-</span> agg_eye_data <span class="sc">%&gt;%</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>  janitor<span class="sc">::</span><span class="fu">clean_names</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>  <span class="co"># participant_public_id/condition are already carried by emstr, and</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>  <span class="co"># object_name/response are only needed to find the onset rows below -</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>  <span class="co"># keep just what's needed to identify the row and its timestamp</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">select</span>(</span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>    participant_private_id,</span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>    object_name,</span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>    trial_number,</span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>    reaction_time,</span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>    response</span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">%&gt;%</span></span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a>  <span class="co"># "Audio" rows log playback events; "audio started" marks the onset</span></span>
+<span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">filter</span>(object_name <span class="sc">==</span> <span class="st">"Audio"</span>, response <span class="sc">==</span> <span class="st">"audio started"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">distinct</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb8-19"><a href="#cb8-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">rename</span>(</span>
+<span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a>    <span class="st">"subject"</span> <span class="ot">=</span> <span class="st">"participant_private_id"</span>,</span>
+<span id="cb8-22"><a href="#cb8-22" aria-hidden="true" tabindex="-1"></a>    <span class="st">"trial"</span> <span class="ot">=</span> <span class="st">"trial_number"</span>,</span>
+<span id="cb8-23"><a href="#cb8-23" aria-hidden="true" tabindex="-1"></a>    <span class="st">"RT_audio"</span> <span class="ot">=</span> <span class="st">"reaction_time"</span></span>
+<span id="cb8-24"><a href="#cb8-24" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">%&gt;%</span></span>
+<span id="cb8-25"><a href="#cb8-25" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Drop object_name/response - they were only needed to filter down to</span></span>
+<span id="cb8-26"><a href="#cb8-26" aria-hidden="true" tabindex="-1"></a>  <span class="co"># the onset rows and are now constant ("Audio"/"audio started"), so</span></span>
+<span id="cb8-27"><a href="#cb8-27" aria-hidden="true" tabindex="-1"></a>  <span class="co"># keeping them would just be redundant, unlabeled duplicates of that</span></span>
+<span id="cb8-28"><a href="#cb8-28" aria-hidden="true" tabindex="-1"></a>  <span class="co"># filter plus a name collision with emstr's own "response" column</span></span>
+<span id="cb8-29"><a href="#cb8-29" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">select</span>(<span class="sc">-</span>object_name, <span class="sc">-</span>response) <span class="sc">%&gt;%</span></span>
+<span id="cb8-30"><a href="#cb8-30" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(<span class="at">RT_audio =</span> <span class="fu">as.numeric</span>(RT_audio))</span>
+<span id="cb8-31"><a href="#cb8-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-32"><a href="#cb8-32" aria-hidden="true" tabindex="-1"></a><span class="fu">kable</span>(<span class="fu">head</span>(audio_rt))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: right;">subject</th>
+<th style="text-align: right;">trial</th>
+<th style="text-align: right;">RT_audio</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">16519311</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">16.8</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">16519311</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">16.7</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">16519311</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">16.8</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">16519311</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">16.6</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">16519311</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">16.7</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">16519311</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">16.8</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+<section id="questionnaire-demographics-data" class="level2">
+<h2 class="anchored" data-anchor-id="questionnaire-demographics-data">Questionnaire (Demographics) Data</h2>
+<p>Participants also completed a consent form and a demographics questionnaire, both exported together in one “questionnaires” CSV (one row per completed task, not one row per participant). We keep only the demographics task rows and tidy them into a single row per subject.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>agg_quest_data <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>  here<span class="sc">::</span><span class="fu">here</span>(</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Data"</span>,</span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Expt1"</span>,</span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Questionaires"</span>,</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"data_exp_272183-vall_questionnaires.csv"</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<p>The 69LQC questionnaire (see above) comes from experiment 298810, whose export has one row per participant with each column prefixed by its questionnaire node (e.g.&nbsp;<code>questionnaire-rusc response-9 ...</code>). We keep the demographics node, strip the prefix so the columns match the main export, relabel the public ID, and append it.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>extra_quest <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>  here<span class="sc">::</span><span class="fu">here</span>(<span class="st">"Data"</span>, <span class="st">"Expt1"</span>, <span class="st">"Questionaires"</span>, <span class="st">"data_exp_298810-vall_questionnaires.csv"</span>),</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">check.names =</span> <span class="cn">FALSE</span>, <span class="at">colClasses =</span> <span class="st">"character"</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>demo_prefix <span class="ot">&lt;-</span> <span class="st">"questionnaire-rusc "</span> <span class="co"># the "Questionnaire (new)" node</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>extra_quest <span class="ot">&lt;-</span> extra_quest[extra_quest<span class="sc">$</span><span class="st">`</span><span class="at">Participant Public ID</span><span class="st">`</span> <span class="sc">%in%</span> <span class="fu">names</span>(relabel_ids), ]</span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>extra_quest <span class="ot">&lt;-</span> extra_quest[, <span class="sc">!</span><span class="fu">grepl</span>(<span class="st">"^questionnaire-"</span>, <span class="fu">names</span>(extra_quest)) <span class="sc">|</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>                             <span class="fu">startsWith</span>(<span class="fu">names</span>(extra_quest), demo_prefix)]</span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a><span class="fu">names</span>(extra_quest) <span class="ot">&lt;-</span> <span class="fu">sub</span>(demo_prefix, <span class="st">""</span>, <span class="fu">names</span>(extra_quest), <span class="at">fixed =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>extra_quest <span class="ot">&lt;-</span> extra_quest <span class="sc">%&gt;%</span></span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>  janitor<span class="sc">::</span><span class="fu">clean_names</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(<span class="at">participant_public_id =</span> <span class="fu">unname</span>(relabel_ids[participant_public_id]))</span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a><span class="fu">stopifnot</span>(<span class="fu">nrow</span>(extra_quest) <span class="sc">==</span> <span class="fu">length</span>(relabel_ids),</span>
+<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a>          <span class="fu">all</span>(extra_quest<span class="sc">$</span>task_name <span class="sc">==</span> <span class="st">"Questionnaire (new)"</span>))</span>
+<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a><span class="co"># Stack as character (first_answer() and later steps convert types)</span></span>
+<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a>agg_quest_data <span class="ot">&lt;-</span> agg_quest_data <span class="sc">%&gt;%</span></span>
+<span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a>  janitor<span class="sc">::</span><span class="fu">clean_names</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb10-20"><a href="#cb10-20" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(dplyr<span class="sc">::</span><span class="fu">across</span>(dplyr<span class="sc">::</span><span class="fu">everything</span>(), as.character))</span>
+<span id="cb10-21"><a href="#cb10-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-22"><a href="#cb10-22" aria-hidden="true" tabindex="-1"></a><span class="co"># every 69LQC column must exist in the main export</span></span>
+<span id="cb10-23"><a href="#cb10-23" aria-hidden="true" tabindex="-1"></a><span class="fu">stopifnot</span>(<span class="fu">all</span>(<span class="fu">names</span>(extra_quest) <span class="sc">%in%</span> <span class="fu">names</span>(agg_quest_data)))</span>
+<span id="cb10-24"><a href="#cb10-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-25"><a href="#cb10-25" aria-hidden="true" tabindex="-1"></a>agg_quest_data <span class="ot">&lt;-</span> dplyr<span class="sc">::</span><span class="fu">bind_rows</span>(agg_quest_data, extra_quest)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The questionnaire was edited during data collection, so Gorilla exported</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="co"># two sets of columns for the same questions: the original set and a</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="co"># second set that janitor suffixes with "_1" (or "_2"). Early participants</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="co"># answered in the first set, later ones in the second. `first_answer()`</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a><span class="co"># merges them, taking whichever copy is non-blank for each participant.</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>first_answer <span class="ot">&lt;-</span> <span class="cf">function</span>(...) {</span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>  cols <span class="ot">&lt;-</span> <span class="fu">lapply</span>(<span class="fu">list</span>(...), <span class="cf">function</span>(x) dplyr<span class="sc">::</span><span class="fu">na_if</span>(<span class="fu">trimws</span>(<span class="fu">as.character</span>(x)), <span class="st">""</span>))</span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">do.call</span>(dplyr<span class="sc">::</span>coalesce, cols)</span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a>quest <span class="ot">&lt;-</span> agg_quest_data <span class="sc">%&gt;%</span></span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>  janitor<span class="sc">::</span><span class="fu">clean_names</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Consent-form rows carry no demographic answers - keep only the</span></span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a>  <span class="co"># demographics task</span></span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">filter</span>(task_name <span class="sc">==</span> <span class="st">"Questionnaire (new)"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-19"><a href="#cb11-19" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">transmute</span>(</span>
+<span id="cb11-20"><a href="#cb11-20" aria-hidden="true" tabindex="-1"></a>    <span class="at">subject =</span> <span class="fu">as.factor</span>(participant_private_id),</span>
+<span id="cb11-21"><a href="#cb11-21" aria-hidden="true" tabindex="-1"></a>    <span class="co"># same condition code embedded in participant_public_id as in emstr</span></span>
+<span id="cb11-22"><a href="#cb11-22" aria-hidden="true" tabindex="-1"></a>    <span class="at">condition =</span> <span class="fu">as.factor</span>(<span class="fu">sub</span>(<span class="st">"^[0-9]+"</span>, <span class="st">""</span>, participant_public_id)),</span>
+<span id="cb11-23"><a href="#cb11-23" aria-hidden="true" tabindex="-1"></a>    <span class="at">age =</span> <span class="fu">as.numeric</span>(<span class="fu">first_answer</span>(response_1_object_4_value, response_1_object_4_value_1)),</span>
+<span id="cb11-24"><a href="#cb11-24" aria-hidden="true" tabindex="-1"></a>    <span class="co"># sex only appears in the first version of the questionnaire</span></span>
+<span id="cb11-25"><a href="#cb11-25" aria-hidden="true" tabindex="-1"></a>    <span class="at">sex =</span> <span class="fu">first_answer</span>(response_2_object_5_response),</span>
+<span id="cb11-26"><a href="#cb11-26" aria-hidden="true" tabindex="-1"></a>    <span class="at">dialect =</span> <span class="fu">first_answer</span>(response_3_object_6_response, response_3_object_6_response_1),</span>
+<span id="cb11-27"><a href="#cb11-27" aria-hidden="true" tabindex="-1"></a>    <span class="at">ethnicity =</span> <span class="fu">first_answer</span>(response_4_object_7_response, response_4_object_7_response_1),</span>
+<span id="cb11-28"><a href="#cb11-28" aria-hidden="true" tabindex="-1"></a>    <span class="at">medication_impairment =</span> <span class="fu">first_answer</span>(response_9_object_3_response, response_9_object_3_response_1),</span>
+<span id="cb11-29"><a href="#cb11-29" aria-hidden="true" tabindex="-1"></a>    <span class="at">high_prescription =</span> <span class="fu">first_answer</span>(response_8_object_9_response, response_8_object_9_response_1),</span>
+<span id="cb11-30"><a href="#cb11-30" aria-hidden="true" tabindex="-1"></a>    <span class="at">english_before_4 =</span> <span class="fu">first_answer</span>(multiple_choice_object_10_response, multiple_choice_object_10_response_1),</span>
+<span id="cb11-31"><a href="#cb11-31" aria-hidden="true" tabindex="-1"></a>    <span class="at">eye_glasses =</span> <span class="fu">first_answer</span>(response_10_object_2_eye_glasses, response_10_object_2_eye_glasses_1),</span>
+<span id="cb11-32"><a href="#cb11-32" aria-hidden="true" tabindex="-1"></a>    <span class="at">contacts =</span> <span class="fu">first_answer</span>(response_10_object_2_contacts, response_10_object_2_contacts_1),</span>
+<span id="cb11-33"><a href="#cb11-33" aria-hidden="true" tabindex="-1"></a>    <span class="at">make_up =</span> <span class="fu">first_answer</span>(response_10_object_2_make_up, response_10_object_2_make_up_1, response_10_object_2_make_up_2),</span>
+<span id="cb11-34"><a href="#cb11-34" aria-hidden="true" tabindex="-1"></a>    <span class="at">hat =</span> <span class="fu">first_answer</span>(response_10_object_2_hat, response_10_object_2_hat_1),</span>
+<span id="cb11-35"><a href="#cb11-35" aria-hidden="true" tabindex="-1"></a>    <span class="at">eyelashes =</span> <span class="fu">first_answer</span>(response_10_object_2_strip_individual_eyelashes, response_10_object_2_strip_individual_eyelashes_1),</span>
+<span id="cb11-36"><a href="#cb11-36" aria-hidden="true" tabindex="-1"></a>    <span class="at">race_american_indian_alaska_native =</span> <span class="fu">first_answer</span>(response_5_object_8_american_indian_alaska_native, response_5_object_8_american_indian_alaska_native_1),</span>
+<span id="cb11-37"><a href="#cb11-37" aria-hidden="true" tabindex="-1"></a>    <span class="at">race_asian =</span> <span class="fu">first_answer</span>(response_5_object_8_asian, response_5_object_8_asian_1),</span>
+<span id="cb11-38"><a href="#cb11-38" aria-hidden="true" tabindex="-1"></a>    <span class="at">race_native_hawaiian_pacific_islander =</span> <span class="fu">first_answer</span>(response_5_object_8_native_hawaiian_or_other_pacific_islander, response_5_object_8_native_hawaiian_or_other_pacific_islander_1),</span>
+<span id="cb11-39"><a href="#cb11-39" aria-hidden="true" tabindex="-1"></a>    <span class="at">race_black_african_american =</span> <span class="fu">first_answer</span>(response_5_object_8_black_or_african_american, response_5_object_8_black_or_african_american_1),</span>
+<span id="cb11-40"><a href="#cb11-40" aria-hidden="true" tabindex="-1"></a>    <span class="at">race_white =</span> <span class="fu">first_answer</span>(response_5_object_8_white, response_5_object_8_white_1),</span>
+<span id="cb11-41"><a href="#cb11-41" aria-hidden="true" tabindex="-1"></a>    <span class="at">race_more_than_one =</span> <span class="fu">first_answer</span>(response_5_object_8_more_than_one_race, response_5_object_8_more_than_one_race_1),</span>
+<span id="cb11-42"><a href="#cb11-42" aria-hidden="true" tabindex="-1"></a>    <span class="at">race_decline_to_state =</span> <span class="fu">first_answer</span>(response_5_object_8_decline_to_state, response_5_object_8_decline_to_state_1)</span>
+<span id="cb11-43"><a href="#cb11-43" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb11-44"><a href="#cb11-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-45"><a href="#cb11-45" aria-hidden="true" tabindex="-1"></a><span class="fu">kable</span>(<span class="fu">head</span>(quest))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 2%">
+<col style="width: 2%">
+<col style="width: 1%">
+<col style="width: 2%">
+<col style="width: 5%">
+<col style="width: 6%">
+<col style="width: 6%">
+<col style="width: 5%">
+<col style="width: 5%">
+<col style="width: 3%">
+<col style="width: 2%">
+<col style="width: 2%">
+<col style="width: 1%">
+<col style="width: 2%">
+<col style="width: 10%">
+<col style="width: 3%">
+<col style="width: 11%">
+<col style="width: 8%">
+<col style="width: 3%">
+<col style="width: 5%">
+<col style="width: 6%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">subject</th>
+<th style="text-align: left;">condition</th>
+<th style="text-align: right;">age</th>
+<th style="text-align: left;">sex</th>
+<th style="text-align: left;">dialect</th>
+<th style="text-align: left;">ethnicity</th>
+<th style="text-align: left;">medication_impairment</th>
+<th style="text-align: left;">high_prescription</th>
+<th style="text-align: left;">english_before_4</th>
+<th style="text-align: left;">eye_glasses</th>
+<th style="text-align: left;">contacts</th>
+<th style="text-align: left;">make_up</th>
+<th style="text-align: left;">hat</th>
+<th style="text-align: left;">eyelashes</th>
+<th style="text-align: left;">race_american_indian_alaska_native</th>
+<th style="text-align: left;">race_asian</th>
+<th style="text-align: left;">race_native_hawaiian_pacific_islander</th>
+<th style="text-align: left;">race_black_african_american</th>
+<th style="text-align: left;">race_white</th>
+<th style="text-align: left;">race_more_than_one</th>
+<th style="text-align: left;">race_decline_to_state</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: right;">34</td>
+<td style="text-align: left;">Female</td>
+<td style="text-align: left;">Midwestern</td>
+<td style="text-align: left;">Not Hispanic or Latino</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519361</td>
+<td style="text-align: left;">LQC</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">New England</td>
+<td style="text-align: left;">Not Hispanic or Latino</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">16519312</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: right;">35</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">Pacific northwest</td>
+<td style="text-align: left;">Not Hispanic or Latino</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">yes</td>
+<td style="text-align: left;">yes</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519362</td>
+<td style="text-align: left;">LQC</td>
+<td style="text-align: right;">27</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">Do not know</td>
+<td style="text-align: left;">Hispanic or Latino</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">yes</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">16519363</td>
+<td style="text-align: left;">LQC</td>
+<td style="text-align: right;">19</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">Midwestern</td>
+<td style="text-align: left;">Hispanic or Latino</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">NA</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519313</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: right;">19</td>
+<td style="text-align: left;">NA</td>
+<td style="text-align: left;">__other</td>
+<td style="text-align: left;">Not Hispanic or Latino</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: left;">yes</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">0</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<section id="participant-id-condition-key" class="level3">
+<h3 class="anchored" data-anchor-id="participant-id-condition-key">Participant ID / condition key</h3>
+<p>The questionnaire export is the cleanest one-row-per-participant record of who took part, so we use it as the participant key. It links Gorilla’s private ID (<code>subject</code>, the ID used in the gaze and trial files) to the public ID (e.g.&nbsp;<code>"12HQC"</code>), the condition, and whether the participant passed or failed webcam calibration (<code>branch_qupe</code>, the Gorilla branch node that routes participants after calibration).</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>subj_info <span class="ot">&lt;-</span> agg_quest_data <span class="sc">%&gt;%</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>  janitor<span class="sc">::</span><span class="fu">clean_names</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">filter</span>(task_name <span class="sc">==</span> <span class="st">"Questionnaire (new)"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">transmute</span>(</span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>    <span class="at">subject =</span> <span class="fu">as.factor</span>(participant_private_id),</span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>    participant_public_id,</span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">condition =</span> <span class="fu">as.factor</span>(<span class="fu">sub</span>(<span class="st">"^[0-9]+"</span>, <span class="st">""</span>, participant_public_id)),</span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">calibration =</span> <span class="fu">factor</span>(branch_qupe, <span class="at">levels =</span> <span class="fu">c</span>(<span class="st">"Pass"</span>, <span class="st">"Fail"</span>))</span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">%&gt;%</span></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">distinct</span>()</span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a><span class="co"># Should be exactly one row per participant</span></span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a><span class="fu">stopifnot</span>(<span class="sc">!</span><span class="fu">any</span>(<span class="fu">duplicated</span>(subj_info<span class="sc">$</span>subject)))</span>
+<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a><span class="fu">kable</span>(<span class="fu">head</span>(subj_info))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: left;">subject</th>
+<th style="text-align: left;">participant_public_id</th>
+<th style="text-align: left;">condition</th>
+<th style="text-align: left;">calibration</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">1HQC</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: left;">Pass</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519361</td>
+<td style="text-align: left;">1LQC</td>
+<td style="text-align: left;">LQC</td>
+<td style="text-align: left;">Pass</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">16519312</td>
+<td style="text-align: left;">2HQC</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: left;">Pass</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519362</td>
+<td style="text-align: left;">2LQC</td>
+<td style="text-align: left;">LQC</td>
+<td style="text-align: left;">Pass</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">16519363</td>
+<td style="text-align: left;">3LQC</td>
+<td style="text-align: left;">LQC</td>
+<td style="text-align: left;">Pass</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519313</td>
+<td style="text-align: left;">3HQC</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: left;">Pass</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Attach the participant key to the gaze data so every gaze sample</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="co"># carries its public ID, condition, and calibration status</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>edat <span class="ot">&lt;-</span> edat <span class="sc">%&gt;%</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(<span class="at">subject =</span> <span class="fu">as.factor</span>(subject)) <span class="sc">%&gt;%</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">left_join</span>(subj_info, <span class="at">by =</span> <span class="st">"subject"</span>)</span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Any gaze subjects missing from the questionnaire key?</span></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a><span class="fu">setdiff</span>(<span class="fu">unique</span>(<span class="fu">as.character</span>(edat<span class="sc">$</span>subject)), <span class="fu">as.character</span>(subj_info<span class="sc">$</span>subject))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>character(0)</code></pre>
+</div>
+</div>
+</section>
+<section id="participants-per-condition-all-participants-with-gaze-data" class="level3">
+<h3 class="anchored" data-anchor-id="participants-per-condition-all-participants-with-gaze-data">Participants per condition (all participants with gaze data)</h3>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>edat <span class="sc">%&gt;%</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">distinct</span>(subject, condition) <span class="sc">%&gt;%</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">count</span>(condition, <span class="at">name =</span> <span class="st">"n_participants"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">kable</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: left;">condition</th>
+<th style="text-align: right;">n_participants</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">HQC</td>
+<td style="text-align: right;">59</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">LQC</td>
+<td style="text-align: right;">63</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+<section id="summary-table-of-questionnaire-responses" class="level3">
+<h3 class="anchored" data-anchor-id="summary-table-of-questionnaire-responses">Summary Table of Questionnaire Responses</h3>
+<p>For a quick demographic snapshot, we reshape <code>quest</code> to one row per question/response pair and report how many participants gave each response (and what percent of respondents that is). <code>age</code> is continuous rather than categorical, so it’s summarized separately below instead of folded into the percentage table; <code>subject</code>/<code>condition</code> are IDs/group assignment rather than questionnaire responses, so they’re excluded too.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Helper to turn "race_more_than_one" into "Race More Than One"</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>title_case <span class="ot">&lt;-</span> <span class="cf">function</span>(x) {</span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>  words <span class="ot">&lt;-</span> <span class="fu">strsplit</span>(<span class="fu">gsub</span>(<span class="st">"_"</span>, <span class="st">" "</span>, x), <span class="st">" "</span>)</span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">vapply</span>(</span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>    words,</span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">function</span>(w) {</span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>      <span class="fu">paste0</span>(<span class="fu">toupper</span>(<span class="fu">substring</span>(w, <span class="dv">1</span>, <span class="dv">1</span>)), <span class="fu">substring</span>(w, <span class="dv">2</span>), <span class="at">collapse =</span> <span class="st">" "</span>)</span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>    },</span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>    <span class="fu">character</span>(<span class="dv">1</span>)</span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a>demo_summary <span class="ot">&lt;-</span> quest <span class="sc">%&gt;%</span></span>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">select</span>(<span class="sc">-</span>subject, <span class="sc">-</span>age, <span class="sc">-</span>condition) <span class="sc">%&gt;%</span></span>
+<span id="cb16-16"><a href="#cb16-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-17"><a href="#cb16-17" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Blank strings are unanswered items; the vision/race items are coded</span></span>
+<span id="cb16-18"><a href="#cb16-18" aria-hidden="true" tabindex="-1"></a>  <span class="co"># 0/1 checkboxes, so relabel them as No/Yes for a readable table</span></span>
+<span id="cb16-19"><a href="#cb16-19" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(dplyr<span class="sc">::</span><span class="fu">across</span>(</span>
+<span id="cb16-20"><a href="#cb16-20" aria-hidden="true" tabindex="-1"></a>    dplyr<span class="sc">::</span><span class="fu">everything</span>(),</span>
+<span id="cb16-21"><a href="#cb16-21" aria-hidden="true" tabindex="-1"></a>    <span class="sc">~</span> dplyr<span class="sc">::</span><span class="fu">na_if</span>(<span class="fu">as.character</span>(.x), <span class="st">""</span>)</span>
+<span id="cb16-22"><a href="#cb16-22" aria-hidden="true" tabindex="-1"></a>  )) <span class="sc">%&gt;%</span></span>
+<span id="cb16-23"><a href="#cb16-23" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(dplyr<span class="sc">::</span><span class="fu">across</span>(</span>
+<span id="cb16-24"><a href="#cb16-24" aria-hidden="true" tabindex="-1"></a>    dplyr<span class="sc">::</span><span class="fu">everything</span>(),</span>
+<span id="cb16-25"><a href="#cb16-25" aria-hidden="true" tabindex="-1"></a>    <span class="sc">~</span> <span class="fu">ifelse</span>(.x <span class="sc">==</span> <span class="st">"1"</span>, <span class="st">"Yes"</span>, <span class="fu">ifelse</span>(.x <span class="sc">==</span> <span class="st">"0"</span>, <span class="st">"No"</span>, .x))</span>
+<span id="cb16-26"><a href="#cb16-26" aria-hidden="true" tabindex="-1"></a>  )) <span class="sc">%&gt;%</span></span>
+<span id="cb16-27"><a href="#cb16-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-28"><a href="#cb16-28" aria-hidden="true" tabindex="-1"></a>  tidyr<span class="sc">::</span><span class="fu">pivot_longer</span>(</span>
+<span id="cb16-29"><a href="#cb16-29" aria-hidden="true" tabindex="-1"></a>    dplyr<span class="sc">::</span><span class="fu">everything</span>(),</span>
+<span id="cb16-30"><a href="#cb16-30" aria-hidden="true" tabindex="-1"></a>    <span class="at">names_to =</span> <span class="st">"question"</span>,</span>
+<span id="cb16-31"><a href="#cb16-31" aria-hidden="true" tabindex="-1"></a>    <span class="at">values_to =</span> <span class="st">"response"</span></span>
+<span id="cb16-32"><a href="#cb16-32" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">%&gt;%</span></span>
+<span id="cb16-33"><a href="#cb16-33" aria-hidden="true" tabindex="-1"></a>  tidyr<span class="sc">::</span><span class="fu">drop_na</span>(response) <span class="sc">%&gt;%</span></span>
+<span id="cb16-34"><a href="#cb16-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-35"><a href="#cb16-35" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Count how often each response was given, as a percent of participants</span></span>
+<span id="cb16-36"><a href="#cb16-36" aria-hidden="true" tabindex="-1"></a>  <span class="co"># who answered that particular question</span></span>
+<span id="cb16-37"><a href="#cb16-37" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">count</span>(question, response, <span class="at">name =</span> <span class="st">"n"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb16-38"><a href="#cb16-38" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">group_by</span>(question) <span class="sc">%&gt;%</span></span>
+<span id="cb16-39"><a href="#cb16-39" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(<span class="at">percent =</span> <span class="fu">round</span>(<span class="dv">100</span> <span class="sc">*</span> n <span class="sc">/</span> <span class="fu">sum</span>(n), <span class="dv">1</span>)) <span class="sc">%&gt;%</span></span>
+<span id="cb16-40"><a href="#cb16-40" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">ungroup</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb16-41"><a href="#cb16-41" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-42"><a href="#cb16-42" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(<span class="at">question =</span> <span class="fu">title_case</span>(question)) <span class="sc">%&gt;%</span></span>
+<span id="cb16-43"><a href="#cb16-43" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">arrange</span>(question, dplyr<span class="sc">::</span><span class="fu">desc</span>(percent))</span>
+<span id="cb16-44"><a href="#cb16-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-45"><a href="#cb16-45" aria-hidden="true" tabindex="-1"></a><span class="fu">kable</span>(</span>
+<span id="cb16-46"><a href="#cb16-46" aria-hidden="true" tabindex="-1"></a>  demo_summary,</span>
+<span id="cb16-47"><a href="#cb16-47" aria-hidden="true" tabindex="-1"></a>  <span class="at">col.names =</span> <span class="fu">c</span>(<span class="st">"Question"</span>, <span class="st">"Response"</span>, <span class="st">"N"</span>, <span class="st">"Percent (%)"</span>),</span>
+<span id="cb16-48"><a href="#cb16-48" aria-hidden="true" tabindex="-1"></a>  <span class="at">align =</span> <span class="fu">c</span>(<span class="st">"l"</span>, <span class="st">"l"</span>, <span class="st">"r"</span>, <span class="st">"r"</span>)</span>
+<span id="cb16-49"><a href="#cb16-49" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 49%">
+<col style="width: 29%">
+<col style="width: 5%">
+<col style="width: 15%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Question</th>
+<th style="text-align: left;">Response</th>
+<th style="text-align: right;">N</th>
+<th style="text-align: right;">Percent (%)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Contacts</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">43</td>
+<td style="text-align: right;">68.3</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Contacts</td>
+<td style="text-align: left;">Yes</td>
+<td style="text-align: right;">20</td>
+<td style="text-align: right;">31.7</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Dialect</td>
+<td style="text-align: left;">New England</td>
+<td style="text-align: right;">56</td>
+<td style="text-align: right;">43.8</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Dialect</td>
+<td style="text-align: left;">Do not know</td>
+<td style="text-align: right;">24</td>
+<td style="text-align: right;">18.8</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Dialect</td>
+<td style="text-align: left;">__other</td>
+<td style="text-align: right;">14</td>
+<td style="text-align: right;">10.9</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Dialect</td>
+<td style="text-align: left;">Midwestern</td>
+<td style="text-align: right;">11</td>
+<td style="text-align: right;">8.6</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Dialect</td>
+<td style="text-align: left;">Pacific northwest</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">7.8</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Dialect</td>
+<td style="text-align: left;">Pacific southwest</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">4.7</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Dialect</td>
+<td style="text-align: left;">Southern</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">3.9</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Dialect</td>
+<td style="text-align: left;">Decline to state</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0.8</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Dialect</td>
+<td style="text-align: left;">Southwestern</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0.8</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">English Before 4</td>
+<td style="text-align: left;">yes</td>
+<td style="text-align: right;">119</td>
+<td style="text-align: right;">94.4</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">English Before 4</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;">5.6</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Ethnicity</td>
+<td style="text-align: left;">Not Hispanic or Latino</td>
+<td style="text-align: right;">109</td>
+<td style="text-align: right;">85.2</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Ethnicity</td>
+<td style="text-align: left;">Hispanic or Latino</td>
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">12.5</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Ethnicity</td>
+<td style="text-align: left;">Decline to state</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">2.3</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Eye Glasses</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">53</td>
+<td style="text-align: right;">84.1</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Eye Glasses</td>
+<td style="text-align: left;">Yes</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">15.9</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Eyelashes</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">63</td>
+<td style="text-align: right;">100.0</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Hat</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">58</td>
+<td style="text-align: right;">92.1</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Hat</td>
+<td style="text-align: left;">Yes</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">7.9</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">High Prescription</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: right;">115</td>
+<td style="text-align: right;">89.8</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">High Prescription</td>
+<td style="text-align: left;">yes</td>
+<td style="text-align: right;">13</td>
+<td style="text-align: right;">10.2</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Make Up</td>
+<td style="text-align: left;">Yes</td>
+<td style="text-align: right;">33</td>
+<td style="text-align: right;">52.4</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Make Up</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">30</td>
+<td style="text-align: right;">47.6</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Medication Impairment</td>
+<td style="text-align: left;">no</td>
+<td style="text-align: right;">126</td>
+<td style="text-align: right;">98.4</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Medication Impairment</td>
+<td style="text-align: left;">yes</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">1.6</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Race American Indian Alaska Native</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">126</td>
+<td style="text-align: right;">100.0</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Race Asian</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">98</td>
+<td style="text-align: right;">77.8</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Race Asian</td>
+<td style="text-align: left;">Yes</td>
+<td style="text-align: right;">28</td>
+<td style="text-align: right;">22.2</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Race Black African American</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">120</td>
+<td style="text-align: right;">95.2</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Race Black African American</td>
+<td style="text-align: left;">Yes</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">4.8</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Race Decline To State</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">123</td>
+<td style="text-align: right;">97.6</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Race Decline To State</td>
+<td style="text-align: left;">Yes</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">2.4</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Race More Than One</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">117</td>
+<td style="text-align: right;">92.9</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Race More Than One</td>
+<td style="text-align: left;">Yes</td>
+<td style="text-align: right;">9</td>
+<td style="text-align: right;">7.1</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Race Native Hawaiian Pacific Islander</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">126</td>
+<td style="text-align: right;">100.0</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Race White</td>
+<td style="text-align: left;">Yes</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">76.2</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Race White</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: right;">30</td>
+<td style="text-align: right;">23.8</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Sex</td>
+<td style="text-align: left;">Female</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">100.0</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Age is continuous, so report it as a single summary row instead</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="fu">kable</span>(</span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">data.frame</span>(</span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">Question =</span> <span class="st">"Age"</span>,</span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">Mean =</span> <span class="fu">round</span>(<span class="fu">mean</span>(quest<span class="sc">$</span>age, <span class="at">na.rm =</span> <span class="cn">TRUE</span>), <span class="dv">1</span>),</span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">SD =</span> <span class="fu">round</span>(<span class="fu">sd</span>(quest<span class="sc">$</span>age, <span class="at">na.rm =</span> <span class="cn">TRUE</span>), <span class="dv">1</span>),</span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">Min =</span> <span class="fu">min</span>(quest<span class="sc">$</span>age, <span class="at">na.rm =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>    <span class="at">Max =</span> <span class="fu">max</span>(quest<span class="sc">$</span>age, <span class="at">na.rm =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Question</th>
+<th style="text-align: right;">Mean</th>
+<th style="text-align: right;">SD</th>
+<th style="text-align: right;">Min</th>
+<th style="text-align: right;">Max</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Age</td>
+<td style="text-align: right;">19.8</td>
+<td style="text-align: right;">3.4</td>
+<td style="text-align: right;">18</td>
+<td style="text-align: right;">40</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>trial_data_rt <span class="ot">&lt;-</span> <span class="fu">merge</span>(emstr, audio_rt, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">"subject"</span>, <span class="st">"trial"</span>))</span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="fu">head</span>(trial_data_rt) <span class="sc">%&gt;%</span></span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">head</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">kable</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 3%">
+<col style="width: 2%">
+<col style="width: 1%">
+<col style="width: 5%">
+<col style="width: 5%">
+<col style="width: 5%">
+<col style="width: 4%">
+<col style="width: 9%">
+<col style="width: 9%">
+<col style="width: 7%">
+<col style="width: 7%">
+<col style="width: 7%">
+<col style="width: 7%">
+<col style="width: 2%">
+<col style="width: 3%">
+<col style="width: 5%">
+<col style="width: 4%">
+<col style="width: 3%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">subject</th>
+<th style="text-align: left;">trial</th>
+<th style="text-align: right;">acc</th>
+<th style="text-align: left;">TL</th>
+<th style="text-align: left;">TR</th>
+<th style="text-align: left;">BL</th>
+<th style="text-align: left;">BR</th>
+<th style="text-align: left;">spreadsheet_trialtype</th>
+<th style="text-align: left;">spreadsheet_targetword</th>
+<th style="text-align: left;">spreadsheet_tlcode</th>
+<th style="text-align: left;">spreadsheet_trcode</th>
+<th style="text-align: left;">spreadsheet_blcode</th>
+<th style="text-align: left;">spreadsheet_brcode</th>
+<th style="text-align: right;">RT</th>
+<th style="text-align: left;">targ_loc</th>
+<th style="text-align: left;">response</th>
+<th style="text-align: left;">condition</th>
+<th style="text-align: right;">RT_audio</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">milk.jpg</td>
+<td style="text-align: left;">port.jpg</td>
+<td style="text-align: left;">porch.jpg</td>
+<td style="text-align: left;">torch.jpg</td>
+<td style="text-align: left;">TCRU</td>
+<td style="text-align: left;">milk.jpg</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: left;">R</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: left;">C</td>
+<td style="text-align: right;">1983.1</td>
+<td style="text-align: left;">tlpic</td>
+<td style="text-align: left;">milk.jpg</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: right;">16.8</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">10</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">locket.jpg</td>
+<td style="text-align: left;">socket.jpg</td>
+<td style="text-align: left;">filling.jpg</td>
+<td style="text-align: left;">soccer.jpg</td>
+<td style="text-align: left;">TCUU</td>
+<td style="text-align: left;">soccer.jpg</td>
+<td style="text-align: left;">U2</td>
+<td style="text-align: left;">C</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: right;">1699.5</td>
+<td style="text-align: left;">brpic</td>
+<td style="text-align: left;">soccer.jpg</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: right;">16.4</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">11</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">turtle.jpg</td>
+<td style="text-align: left;">hurdle.jpg</td>
+<td style="text-align: left;">turkey.jpg</td>
+<td style="text-align: left;">banjo.jpg</td>
+<td style="text-align: left;">TCUU</td>
+<td style="text-align: left;">turkey.jpg</td>
+<td style="text-align: left;">C</td>
+<td style="text-align: left;">U2</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: right;">1228.9</td>
+<td style="text-align: left;">blpic</td>
+<td style="text-align: left;">turkey.jpg</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: right;">16.6</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">12</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">mousetrap.jpg</td>
+<td style="text-align: left;">mountain.jpg</td>
+<td style="text-align: left;">fountain.jpg</td>
+<td style="text-align: left;">target.jpg</td>
+<td style="text-align: left;">TCUU</td>
+<td style="text-align: left;">mousetrap.jpg</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: left;">C</td>
+<td style="text-align: left;">U2</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: right;">2283.1</td>
+<td style="text-align: left;">tlpic</td>
+<td style="text-align: left;">mousetrap.jpg</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: right;">16.9</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">13</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">hip.jpg</td>
+<td style="text-align: left;">cave.jpg</td>
+<td style="text-align: left;">cage.jpg</td>
+<td style="text-align: left;">gauge.jpg</td>
+<td style="text-align: left;">TCUU</td>
+<td style="text-align: left;">cave.jpg</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: left;">C</td>
+<td style="text-align: left;">U2</td>
+<td style="text-align: right;">2066.3</td>
+<td style="text-align: left;">trpic</td>
+<td style="text-align: left;">cave.jpg</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: right;">16.7</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">16519311</td>
+<td style="text-align: left;">14</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">pocket.jpg</td>
+<td style="text-align: left;">bubble.jpg</td>
+<td style="text-align: left;">rocker.jpg</td>
+<td style="text-align: left;">rocket.jpg</td>
+<td style="text-align: left;">TCUU</td>
+<td style="text-align: left;">rocker.jpg</td>
+<td style="text-align: left;">U2</td>
+<td style="text-align: left;">U</td>
+<td style="text-align: left;">T</td>
+<td style="text-align: left;">C</td>
+<td style="text-align: right;">1516.6</td>
+<td style="text-align: left;">blpic</td>
+<td style="text-align: left;">rocker.jpg</td>
+<td style="text-align: left;">HQC</td>
+<td style="text-align: right;">16.6</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>samp_rate <span class="ot">&lt;-</span> <span class="fu">analyze_sampling_rate</span>(edat, <span class="at">summary_stat =</span> <span class="st">"Mean"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Overall Mean Sampling Rate (Hz): 35.59 
+Overall SD of Sampling Rate (Hz): 3.07 </code></pre>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="01-load-data_files/figure-html/unnamed-chunk-18-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>samp_rate<span class="sc">$</span>subject <span class="ot">&lt;-</span> <span class="fu">as.factor</span>(samp_rate<span class="sc">$</span>subject)</span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>samp_rate<span class="sc">$</span>trial <span class="ot">&lt;-</span> <span class="fu">as.factor</span>(samp_rate<span class="sc">$</span>trial)</span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>trial_data <span class="ot">&lt;-</span> <span class="fu">left_join</span>(trial_data_rt, samp_rate, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">"subject"</span>, <span class="st">"trial"</span>)) <span class="sc">%&gt;%</span></span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>  <span class="co"># add public ID + calibration status (condition is already in emstr)</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">left_join</span>(</span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a>    dplyr<span class="sc">::</span><span class="fu">select</span>(subj_info, subject, participant_public_id, calibration),</span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a>    <span class="at">by =</span> <span class="st">"subject"</span></span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a><span class="fu">head</span>(trial_data)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>   subject trial acc            TL           TR           BL         BR
+1 16519311     1   1      milk.jpg     port.jpg    porch.jpg  torch.jpg
+2 16519311    10   1    locket.jpg   socket.jpg  filling.jpg soccer.jpg
+3 16519311    11   1    turtle.jpg   hurdle.jpg   turkey.jpg  banjo.jpg
+4 16519311    12   1 mousetrap.jpg mountain.jpg fountain.jpg target.jpg
+5 16519311    13   1       hip.jpg     cave.jpg     cage.jpg  gauge.jpg
+6 16519311    14   1    pocket.jpg   bubble.jpg   rocker.jpg rocket.jpg
+  spreadsheet_trialtype spreadsheet_targetword spreadsheet_tlcode
+1                  TCRU               milk.jpg                  T
+2                  TCUU             soccer.jpg                 U2
+3                  TCUU             turkey.jpg                  C
+4                  TCUU          mousetrap.jpg                  T
+5                  TCUU               cave.jpg                  U
+6                  TCUU             rocker.jpg                 U2
+  spreadsheet_trcode spreadsheet_blcode spreadsheet_brcode     RT targ_loc
+1                  R                  U                  C 1983.1    tlpic
+2                  C                  U                  T 1699.5    brpic
+3                 U2                  T                  U 1228.9    blpic
+4                  C                 U2                  U 2283.1    tlpic
+5                  T                  C                 U2 2066.3    trpic
+6                  U                  T                  C 1516.6    blpic
+       response condition RT_audio n_times max_time    SR_trial  SR_subject
+1      milk.jpg       HQC     16.8      58     1909 30.38239916 30.25755401
+2    soccer.jpg       HQC     16.4      50     1638 30.52503053 30.25755401
+3    turkey.jpg       HQC     16.6      37     1192 31.04026846 30.25755401
+4 mousetrap.jpg       HQC     16.9      68     2225 30.56179775 30.25755401
+5      cave.jpg       HQC     16.7      61     2001 30.48475762 30.25755401
+6    rocker.jpg       HQC     16.6      44     1450 30.34482759 30.25755401
+  participant_public_id calibration
+1                  1HQC        Pass
+2                  1HQC        Pass
+3                  1HQC        Pass
+4                  1HQC        Pass
+5                  1HQC        Pass
+6                  1HQC        Pass</code></pre>
+</div>
+</div>
+</section>
+</section>
+<section id="save-outputs" class="level2">
+<h2 class="anchored" data-anchor-id="save-outputs">Save Outputs</h2>
+<p>Save the loaded data so <code>02-filter.qmd</code> can start from here without re-merging the raw gaze files.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>out_dir <span class="ot">&lt;-</span> here<span class="sc">::</span><span class="fu">here</span>(<span class="st">"Data"</span>, <span class="st">"Expt1"</span>, <span class="st">"Processed"</span>)</span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a><span class="fu">dir.create</span>(out_dir, <span class="at">showWarnings =</span> <span class="cn">FALSE</span>, <span class="at">recursive =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a><span class="fu">saveRDS</span>(edat, <span class="fu">file.path</span>(out_dir, <span class="st">"edat.rds"</span>))</span>
+<span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a><span class="fu">saveRDS</span>(trial_data, <span class="fu">file.path</span>(out_dir, <span class="st">"trial_data.rds"</span>))</span>
+<span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a><span class="fu">saveRDS</span>(quest, <span class="fu">file.path</span>(out_dir, <span class="st">"quest.rds"</span>))</span>
+<span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a><span class="fu">saveRDS</span>(subj_info, <span class="fu">file.path</span>(out_dir, <span class="st">"subj_info.rds"</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</section>
+
+</main>
+<!-- /main column -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+</div> <!-- /content -->
+
+
+
+
+</body></html>

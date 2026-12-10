@@ -221,7 +221,7 @@ rho_ord
 summary(o1)
 ```
 
-### Difference curve with simultaneous CIs (ordered model)
+### Difference curve with simultaneous CIs (unordered model; ordered as a check)
 
 From the ordered-factor model: the difference between the high-quality and
 standard webcam curves over time (parametric camera term + the
@@ -245,44 +245,59 @@ alpha_bonf <- 0.05 / n_comparisons
 # CI level, so the Bonferroni-corrected alpha enters through `f`.
 f_bonf <- qnorm(1 - alpha_bonf / 2)
 
-set.seed(1)
-diff_itsadug <- get_difference(
-  o1,
-  comp = list(camera_ord = c("HighQuality", "Standard")),
-  cond = list(time = seq(min(gamm_dat$time), max(gamm_dat$time),
-                         length.out = 200)), # >= 200 points for sim.ci
-  rm.ranef = TRUE,
-  sim.ci = TRUE,
-  f = f_bonf,
-  print.summary = FALSE
-)
-
-# simultaneous critical value implied by itsadug's interval (sim.CI / SE)
-crit <- unname(median(diff_itsadug$sim.CI / (diff_itsadug$CI / f_bonf)))
-
-diff_curve <- diff_itsadug %>%
-  dplyr::transmute(
-    time,
-    fit = difference,
-    se = CI / f_bonf,
-    lower_sim = difference - sim.CI, upper_sim = difference + sim.CI,
-    lower_pw = difference - CI, upper_pw = difference + CI,
-    sig = lower_sim > 0 | upper_sim < 0
+# Difference curve + simultaneous CI for one model. `by` is the camera
+# variable of that model; returns the curve, critical value, and the
+# windows where the simultaneous CI excludes 0.
+sim_diff_curve <- function(model, by) {
+  set.seed(1)
+  d <- get_difference(
+    model,
+    comp = setNames(list(c("HighQuality", "Standard")), by),
+    cond = list(time = seq(min(gamm_dat$time), max(gamm_dat$time),
+                           length.out = 200)), # >= 200 points for sim.ci
+    rm.ranef = TRUE,
+    sim.ci = TRUE,
+    f = f_bonf,
+    print.summary = FALSE
   )
+  # simultaneous critical value implied by itsadug's interval (sim.CI / SE)
+  crit <- unname(median(d$sim.CI / (d$CI / f_bonf)))
+  curve <- d %>%
+    dplyr::transmute(
+      time,
+      fit = difference,
+      se = CI / f_bonf,
+      lower_sim = difference - sim.CI, upper_sim = difference + sim.CI,
+      lower_pw = difference - CI, upper_pw = difference + CI,
+      sig = lower_sim > 0 | upper_sim < 0
+    )
+  runs <- rle(curve$sig)
+  run_end <- cumsum(runs$lengths)
+  run_start <- run_end - runs$lengths + 1
+  windows <- tibble::tibble(
+    start = curve$time[run_start[runs$values]],
+    end = curve$time[run_end[runs$values]],
+    direction = ifelse(curve$fit[run_start[runs$values]] > 0,
+                       "High quality > Standard", "Standard > High quality")
+  )
+  list(curve = curve, crit = crit, sig_windows = windows)
+}
 
-# time windows where the simultaneous CI excludes 0
-sig_runs <- rle(diff_curve$sig)
-run_end <- cumsum(sig_runs$lengths)
-run_start <- run_end - sig_runs$lengths + 1
-sig_windows <- tibble::tibble(
-  start = diff_curve$time[run_start[sig_runs$values]],
-  end = diff_curve$time[run_end[sig_runs$values]],
-  direction = ifelse(diff_curve$fit[run_start[sig_runs$values]] > 0,
-                     "High quality > Standard", "Standard > High quality")
-)
+# Unordered model (reported, as for the other descriptive results);
+# ordered model kept as a check
+ds_unord <- sim_diff_curve(m1, "camera")
+ds_ord <- sim_diff_curve(o1, "camera_ord")
 
-tibble::tibble(critical_value = crit, alpha = alpha_bonf) %>% kable(digits = 3)
-kable(sig_windows, digits = 0, caption = "Time windows where the simultaneous CI excludes 0")
+diff_curve <- ds_unord$curve
+crit <- ds_unord$crit
+sig_windows <- ds_unord$sig_windows
+
+tibble::tibble(model = c("Ordered", "Unordered"),
+               critical_value = c(ds_ord$crit, ds_unord$crit),
+               alpha = alpha_bonf) %>% kable(digits = 3)
+dplyr::bind_rows(Ordered = ds_ord$sig_windows, Unordered = ds_unord$sig_windows,
+                 .id = "model") %>%
+  kable(digits = 0, caption = "Time windows where the simultaneous CI excludes 0")
 ```
 
 
@@ -435,20 +450,38 @@ Figure of the ordered model's difference curve with simultaneous CIs.
 #| fig-width: 7
 #| fig-height: 4
 
-diff_sim_plot <- ggplot(diff_curve, aes(time, fit)) +
-  geom_rect(data = sig_windows,
-            aes(xmin = start, xmax = end, ymin = -Inf, ymax = Inf),
-            inherit.aes = FALSE, fill = "#f47230", alpha = 0.15) +
-  geom_hline(yintercept = 0, colour = "grey50") +
-  geom_ribbon(aes(ymin = lower_sim, ymax = upper_sim), fill = "grey40", alpha = 0.25) +
-  geom_line(aes(y = lower_pw), linetype = "dashed", colour = "grey40") +
-  geom_line(aes(y = upper_pw), linetype = "dashed", colour = "grey40") +
-  geom_line(linewidth = 1, colour = "grey10") +
-  time_axis +
-  labs(x = "Time from word onset (ms)",
-       y = "High quality \u2212 Standard (log-odds)") +
-  theme_minimal(base_size = 12) +
-  theme(panel.grid.minor = element_blank())
+# Unordered model: difference curve (High quality - Standard) with
+# simultaneous CI, plus the divergence onset (Standard - High quality: the
+# direction the curves actually diverge in) as median + 95% HDI below it
+y_rng <- range(c(ds_unord$curve$lower_sim, ds_unord$curve$upper_sim))
+div_y <- y_rng[1] - 0.08 * diff(y_rng)
+
+diff_panel <- function(ds, onset_key, title) {
+  div <- diffcurve_onsets[[onset_key]]$summaries
+  ggplot(ds$curve, aes(time, fit)) +
+    geom_rect(data = ds$sig_windows,
+              aes(xmin = start, xmax = end, ymin = -Inf, ymax = Inf),
+              inherit.aes = FALSE, fill = "#f47230", alpha = 0.15) +
+    geom_hline(yintercept = 0, colour = "grey50") +
+    geom_ribbon(aes(ymin = lower_sim, ymax = upper_sim), fill = "grey40", alpha = 0.25) +
+    geom_line(aes(y = lower_pw), linetype = "dashed", colour = "grey40") +
+    geom_line(aes(y = upper_pw), linetype = "dashed", colour = "grey40") +
+    geom_line(linewidth = 1, colour = "grey10") +
+    geom_errorbarh(data = div,
+                   aes(xmin = time_HDI_lower95, xmax = time_HDI_upper95, y = div_y),
+                   height = 0, linewidth = 1, inherit.aes = FALSE) +
+    geom_point(data = div, aes(x = time_median, y = div_y),
+               size = 2.5, inherit.aes = FALSE) +
+    time_axis +
+    coord_cartesian(xlim = window, ylim = c(div_y, y_rng[2])) +
+    labs(title = title, x = "Time from word onset (ms)",
+         y = "High quality \u2212 Standard (log-odds)") +
+    theme_minimal(base_size = 12) +
+    theme(panel.grid.minor = element_blank(),
+          plot.title = element_text(size = 12))
+}
+
+diff_sim_plot <- diff_panel(ds_unord, "Unordered TRUE", NULL)
 
 diff_sim_plot
 
@@ -512,8 +545,8 @@ kable(smooth_table, digits = 3)
 
 ```{r}
 #| label: fig-gamm-results
-#| fig-width: 10
-#| fig-height: 11
+#| fig-width: 12
+#| fig-height: 8
 library(patchwork)
 
 # (A) model-predicted curves + empirical means (averaged across participants)
@@ -582,34 +615,20 @@ panel_d <- onset_hist("comparison of onsets", "HighQuality - Standard", "grey55"
   geom_vline(xintercept = 0, colour = "grey40", linetype = "dotted") +
   ggtitle("High quality \u2212 Standard")
 
-# (E) divergence onset: onset of the Standard - High quality difference
-# curve (reported H1b onset)
-dv <- diffcurve_onsets[["Unordered TRUE"]]
-panel_e <- ggplot(dplyr::filter(dv$samples, !is.na(time)), aes(time)) +
-  geom_histogram(binwidth = bin_size, boundary = 0, fill = "grey30",
-                 colour = "white", alpha = 0.8) +
-  geom_errorbarh(data = dv$summaries,
-                 aes(xmin = time_HDI_lower95, xmax = time_HDI_upper95, y = 0),
-                 height = 0, linewidth = 1, inherit.aes = FALSE) +
-  geom_point(data = dv$summaries, aes(x = time_median, y = 0), size = 2.5) +
-  scale_x_continuous(breaks = seq(window[1], window[2], 200)) +
-  coord_cartesian(xlim = window) +
-  labs(x = "Onset (ms from word onset)", y = "Frequency") +
-  ggtitle("Divergence onset") +
-  theme_minimal(base_size = 11) +
-  theme(panel.grid.minor = element_blank(), plot.title = element_text(size = 11))
+# Divergence onsets are shown on the difference-curve figure
+# (fig-diff-simultaneous), so they are not repeated here.
 
-# A across the top; B-E as a 2 x 2 grid underneath
-gamm_fig <- panel_a / ((panel_b | panel_c) / (panel_d | panel_e)) +
-  plot_layout(heights = c(1, 1.7)) +
+# A across the top; B-D in one row underneath
+gamm_fig <- panel_a / (panel_b | panel_c | panel_d) +
+  plot_layout(heights = c(1.3, 1)) +
   plot_annotation(tag_levels = "A") &
   theme(plot.tag = element_text(face = "bold"))
 gamm_fig
 
 ggsave(file.path(out_dir, "gamm_figure.png"), gamm_fig,
-       width = 10, height = 11, dpi = 300, bg = "white")
+       width = 12, height = 8, dpi = 300, bg = "white")
 ggsave(file.path(out_dir, "gamm_figure.pdf"), gamm_fig,
-       width = 10, height = 11, device = cairo_pdf)
+       width = 12, height = 8, device = cairo_pdf)
 ```
 
 ```{r}
@@ -627,6 +646,10 @@ saveRDS(
     diff_simultaneous = list(
       curve = diff_curve, crit = crit, alpha = alpha_bonf,
       n_comparisons = n_comparisons, sig_windows = sig_windows
+    ),
+    diff_simultaneous_ordered = list(
+      curve = ds_ord$curve, crit = ds_ord$crit, alpha = alpha_bonf,
+      n_comparisons = n_comparisons, sig_windows = ds_ord$sig_windows
     ),
     rho_values = c(unordered = rho, ordered = rho_ord),
     n_participants = table(dplyr::distinct(gamm_dat, participant, camera)$camera),

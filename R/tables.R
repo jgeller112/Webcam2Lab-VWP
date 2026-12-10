@@ -129,7 +129,8 @@ demo_flextable <- function(demo_tab, notes = NULL, spanner = "Webcam",
 
 # A simple APA-style table (no row groups) for the manuscript: flextable for
 # Word, tinytable otherwise. `note` is one string (printed after "Note.").
-apa_table <- function(df, note = NULL, digits = 3, widths = NULL) {
+# `subhead_rows` are body rows styled as a mid-table header (bold, ruled).
+apa_table <- function(df, note = NULL, digits = 3, widths = NULL, subhead_rows = NULL) {
   to <- knitr::pandoc_to()
   if (!is.null(to) && to %in% c("docx", "odt")) {
     ft <- flextable::flextable(df) |>
@@ -138,6 +139,12 @@ apa_table <- function(df, note = NULL, digits = 3, widths = NULL) {
       flextable::padding(padding.top = 2, padding.bottom = 2, part = "all") |>
       flextable::align(j = 1, align = "left", part = "all") |>
       flextable::align(j = -1, align = "center", part = "all")
+    if (length(subhead_rows)) {
+      rule <- officer::fp_border(color = "black", width = 1)
+      ft <- flextable::bold(ft, i = subhead_rows, part = "body") |>
+        flextable::hline(i = subhead_rows, border = rule, part = "body") |>
+        flextable::hline(i = subhead_rows - 1, border = rule, part = "body")
+    }
     if (!is.null(note)) {
       ft <- flextable::add_footer_lines(ft, "") |>
         flextable::compose(
@@ -156,13 +163,17 @@ apa_table <- function(df, note = NULL, digits = 3, widths = NULL) {
     }
     return(ft)
   }
-  tinytable::tt(
+  tt <- tinytable::tt(
     df,
     width = widths,
     notes = if (!is.null(note)) list(paste("Note.", note))
   ) |>
     tinytable::style_tt(j = 1, align = "l") |>
     tinytable::style_tt(j = 2:ncol(df), align = "c")
+  if (length(subhead_rows)) {
+    tt <- tinytable::style_tt(tt, i = subhead_rows, bold = TRUE, line = "tb")
+  }
+  tt
 }
 
 # Smooth-term table for the GAMM (`res$smooth_table` from 05-analysis)
@@ -223,27 +234,42 @@ fmt_cell <- function(x, digits = 3) {
 }
 fmt_pcell <- function(p) ifelse(p < .001, "< .001", sub("^0", "", sprintf("%.3f", p)))
 
-# Parametric + smooth terms of one GAMM as a grouped table.
-# `res` is Output/Expt1/gamm_onset_results.rds; `model` "unordered"/"ordered".
+# Parametric (b, SE, z, p) and smooth (edf, Ref. df, chi-sq, p) terms of one
+# GAMM as an APA table. `res` is Output/Expt1/gamm_onset_results.rds; `model`
+# is "unordered" or "ordered".
 gamm_model_table <- function(res, model = c("unordered", "ordered")) {
   model <- match.arg(model)
   pt <- if (model == "unordered") res$p_table else res$p_table_ord
   st <- if (model == "unordered") res$unordered_s_table else res$smooth_table_ord
 
-  param <- data.frame(
-    group = "Parametric terms",
-    row = gamm_term_label(rownames(pt)),
-    a = fmt_cell(pt[, 1]), b = fmt_cell(pt[, 2]), c = fmt_cell(pt[, 3]),
-    p = fmt_pcell(pt[, 4])
+  cols <- c("Term", "c2", "c3", "c4", "p")
+  ptab <- data.frame(
+    Term = gamm_term_label(rownames(pt)),
+    c2 = fmt_cell(pt[, "Estimate"]),
+    c3 = fmt_cell(pt[, "Std. Error"]),
+    c4 = fmt_cell(pt[, "z value"]),
+    p = fmt_pcell(pt[, "Pr(>|z|)"])
   )
-  smooth <- data.frame(
-    group = "Smooth terms",
-    row = gamm_term_label(rownames(st)),
-    a = fmt_cell(st[, "edf"]), b = fmt_cell(st[, "Ref.df"]),
-    c = fmt_cell(st[, "Chi.sq"]), p = fmt_pcell(st[, "p-value"])
+  stab <- data.frame(
+    Term = gamm_term_label(rownames(st)),
+    c2 = fmt_cell(st[, "edf"]),
+    c3 = fmt_cell(st[, "Ref.df"]),
+    c4 = fmt_cell(st[, "Chi.sq"]),
+    p = fmt_pcell(st[, "p-value"])
   )
-  tab <- rbind(param, smooth)
-  names(tab) <- c("group", "row", "b / edf", "SE / Ref. df", "z / \u03c7\u00b2", "p")
+
+  # Random-effect terms shrunk to (essentially) zero variance: mgcv's test for
+  # bs = "re" terms is unreliable at that boundary, so no p-value is shown
+  shrunk <- grepl("participant", rownames(st)) & st[, "edf"] < 0.001
+  stab$p[shrunk] <- "\u2014"
+
+  # The table header labels the parametric block; a mid-table header row
+  # labels the smooth block
+  smooth_head <- data.frame(Term = "Smooth terms", c2 = "edf", c3 = "Ref. df",
+                            c4 = "\u03c7\u00b2", p = "p")
+  tab <- rbind(ptab, smooth_head, stab)
+  names(tab) <- c("Parametric terms", "b", "SE", "z", "p")
+  subhead <- nrow(ptab) + 1
 
   formula_txt <- if (model == "unordered") {
     paste("cbind(cohort_looks, all_looks \u2212 cohort_looks) ~ 1 + camera +",
@@ -261,13 +287,19 @@ gamm_model_table <- function(res, model = c("unordered", "ordered")) {
     paste("Camera is an ordered factor: the standard webcam's time smooth is the reference,",
           "and the high-quality terms are differences from it.")
   }
-  notes <- c(
-    "Binomial GAMM fitted to counts of cohort-dominant time bins, with an AR(1) error model.",
-    coding,
-    "Parametric terms: estimate (b, log-odds), SE, and z; smooth terms: effective degrees of freedom (edf), reference degrees of freedom (Ref. df), and \u03c7\u00b2.",
-    paste0("mgcv model formula: ", formula_txt, ".")
+  note <- paste(
+    "Estimates from a binomial GAMM fitted to counts of",
+    "cohort-dominant time bins, with an AR(1) error model.", coding,
+    "Parametric terms are reported as log-odds estimates (b) with standard errors (SE),",
+    "z-values, and p-values; smooth terms are reported with their effective degrees",
+    "of freedom (edf), reference degrees of freedom (Ref. df), \u03c7\u00b2-values, and p-values.",
+    paste0("mgcv model formula: ", formula_txt, "."),
+    if (any(shrunk)) paste(
+      "\u2014 = random-effect variance estimated at zero (edf < 0.001); the test",
+      "for such terms is not interpretable, so no p-value is reported."
+    )
   )
 
-  demo_table(tab, notes = notes, spanner = NULL,
-             widths = c(0.44, 0.14, 0.14, 0.14, 0.14))
+  apa_table(tab, note = note, widths = c(0.48, 0.13, 0.13, 0.13, 0.13),
+            subhead_rows = subhead)
 }

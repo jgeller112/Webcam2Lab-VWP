@@ -110,7 +110,9 @@ gamm_results <- function(res) {
     sm <- x$summaries[x$summaries$estimate_type == type, ]
     list(
       text = fmt_onset(sm$time_median, sm$time_HDI_lower95, sm$time_HDI_upper95),
-      undetected = round(sm$undetected_pct)
+      undetected = round(sm$undetected_pct),
+      # a difference is reliable when its 95% HDI excludes zero
+      excludes_zero = sm$time_HDI_lower95 > 0 || sm$time_HDI_upper95 < 0
     )
   }
   div <- res$divergence
@@ -121,7 +123,27 @@ gamm_results <- function(res) {
     list(pct = round(100 * p$predicted_response[i]), time = round(p$time[i], -1))
   }
 
+  # Preregistered onset comparison (high minus standard quality): describe
+  # it from the 95% HDIs rather than hard-coding significance
+  od <- onset(res$unordered$onsets, "comparison of onsets")
+  od_ord <- onset(res$ordered$onsets, "comparison of onsets")
+  od_med <- res$unordered$onsets$summaries
+  od_med <- od_med$time_median[od_med$estimate_type == "comparison of onsets"]
+  later <- if (od_med > 0) "high-quality" else "standard-quality"
+  hdis <- paste0("(", od$text, ", @fig-gamm D; ordered model: ", od_ord$text, ")")
+  onset_diff_sentence <- if (od$excludes_zero && od_ord$excludes_zero) {
+    paste0("The ", later, " webcam's onset was reliably later: the 95% HDI of the difference excluded zero in both models ", hdis,
+           if (later == "high-quality") ". This is the opposite of the direction predicted by H1b." else ", consistent with H1b.")
+  } else if (!od$excludes_zero && !od_ord$excludes_zero) {
+    paste0("The ", later, " webcam's onset was later, but the 95% HDI of the difference included zero in both models ", hdis, ".")
+  } else {
+    paste0("The ", later, " webcam's onset was later; the 95% HDI of the difference ",
+           if (od$excludes_zero) "excluded" else "included", " zero in the unordered model but ",
+           if (od_ord$excludes_zero) "excluded" else "included", " zero in the ordered model ", hdis, ".")
+  }
+
   list(
+    onset_diff_sentence = onset_diff_sentence,
     bin_size = res$bin_size,
     pct_empty_50 = fmt_num(res$pct_empty_50),
     window_audio = res$window + 100,
@@ -140,10 +162,21 @@ gamm_results <- function(res) {
     smooth_std = smooth("Time smooth: standard webcam"),
     smooth_hq = smooth("Time smooth: high-quality webcam"),
     diff_smooth_ord = fmt_chi(diff_ord$edf, diff_ord$Chi.sq, diff_ord$`p-value`),
+    diff_smooth_ord_sentence = if (diff_ord$`p-value` < .05) {
+      paste0("The difference smooth for the high-quality webcam was statistically significant (",
+             fmt_chi(diff_ord$edf, diff_ord$Chi.sq, diff_ord$`p-value`),
+             "), indicating that the shape of the timecourse differed between webcams.")
+    } else {
+      paste0("The difference smooth for the high-quality webcam was not statistically significant (",
+             fmt_chi(diff_ord$edf, diff_ord$Chi.sq, diff_ord$`p-value`),
+             "), providing no evidence that the shape of the timecourse differed between webcams.")
+    },
     peak_std = peak("Standard"),
     peak_hq = peak("HighQuality"),
-    # difference curve with simultaneous CIs (ordered model)
+    # difference curve with simultaneous CIs (unordered model reported,
+    # ordered model as a check)
     diff_sim = diff_sim_results(res$diff_simultaneous),
+    diff_sim_ord = diff_sim_results(res$diff_simultaneous_ordered),
     # divergence onsets (reported H1b)
     div_std_minus_hq = onset(div[["Unordered TRUE"]], "difference curve onset"),
     div_std_minus_hq_ord = onset(div[["Ordered TRUE"]], "difference curve onset"),
@@ -182,5 +215,39 @@ diff_sim_results <- function(ds) {
       "more cohort-dominant bins with the standard-quality than with the high-quality webcam"
     else
       "more cohort-dominant bins with the high-quality than with the standard-quality webcam"
+  )
+}
+
+# Participant flow through the exclusions, from
+# Data/Expt1/Processed/exclusion_log_final.rds (made by 03-webgazeR.qmd).
+exclusion_results <- function(log) {
+  steps <- c(
+    Calibration = "failed calibration",
+    Accuracy = "had overall accuracy below 80%",
+    English = "did not learn English before age 4",
+    `Sampling rate` = "had a mean sampling rate below 30 Hz",
+    `Out of bounds` = "had more than 30% of gaze samples off screen",
+    `Too few trials` = "had fewer than 40 usable trials"
+  )
+  n_by <- function(x) {
+    c(hq = sum(x == "HQC"), std = sum(x == "LQC"), total = length(x))
+  }
+  rec <- n_by(as.character(log$condition))
+  fin <- n_by(as.character(log$condition[log$included]))
+
+  used <- names(steps)[names(steps) %in% log$excluded_at]
+  parts <- vapply(used, function(st) {
+    n <- n_by(as.character(log$condition[log$excluded_at %in% st]))
+    sprintf("%d %s (%d high-quality, %d standard-quality)",
+            n[["total"]], steps[[st]], n[["hq"]], n[["std"]])
+  }, character(1))
+  list_text <- if (length(parts) > 1) {
+    paste0(paste(parts[-length(parts)], collapse = "; "), "; and ", parts[length(parts)])
+  } else parts
+
+  list(
+    recruited = rec, final = fin,
+    n_excluded = rec[["total"]] - fin[["total"]],
+    steps_text = list_text
   )
 }

@@ -1,0 +1,7 @@
+"model","estimate_type","curve","median","HDI_lower","HDI_upper","undetected_pct"
+"Unordered","simple onset","Standard",239,40,355,0
+"Unordered","simple onset","HighQuality",405,312,465,0
+"Unordered","comparison of onsets","HighQuality - Standard",166,12,393,0
+"Ordered","simple onset","Standard",240,46,360,0
+"Ordered","simple onset","HighQuality",396,321,450,0
+"Ordered","comparison of onsets","HighQuality - Standard",149,13,361,0
