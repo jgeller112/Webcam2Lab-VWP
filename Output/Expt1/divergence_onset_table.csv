@@ -1,0 +1,5 @@
+"model","difference","predicted_by_H1b","median","HDI_lower","HDI_upper","undetected_pct"
+"Unordered","HighQuality - Standard",TRUE,830,639,995,61
+"Unordered","Standard - HighQuality",FALSE,149,28,392,4
+"Ordered","HighQuality - Standard",TRUE,838,651,1000,67
+"Ordered","Standard - HighQuality",FALSE,132,49,325,10

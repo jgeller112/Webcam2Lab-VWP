@@ -1,7 +1,7 @@
 project:
   title: "Web 2 Lab - Stage 1 RR"
   render:
-    - /manuscript/web2lab-RR_stage1.qmd
+    - /manuscript/web2lab-RR_stage2.qmd
 
 site-url: "https://jgeller112.github.io/Webcam2Lab-VWP/"
 
@@ -27,4 +27,4 @@ format:
       echo: true
 
   preprint-docx:
-    output-file: web2lab-RR_stage1.docx
+    output-file: web2lab-RR_stage2.docx

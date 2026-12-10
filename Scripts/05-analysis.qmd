@@ -1,0 +1,816 @@
+---
+title: "05-analysis"
+execute:
+  warning: false
+  message: false
+---
+
+## Overview
+
+Confirmatory analyses for Experiment 1, following the Stage 1 registered
+report.
+
+## Load Packages and Data
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(knitr)
+library(marginaleffects)
+library(mgcv) # GAMMs
+library(itsadug) # start_event() for the AR(1) model
+library(onsets) # onset latencies
+
+in_dir <- here::here("Data", "Expt1", "Processed")
+out_dir <- here::here("Output", "Expt1")
+dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+```
+
+## Competition (H1a) and Onset (H1b) Effects
+
+Following the registered report (Analysis Plan: GAMMs, Competition Effects,
+Onset Effects) and the code in its listings.
+
+### Prepare the binomial data
+
+The data are structured the same way as in the power analysis
+(`Power/Power_RR.qmd`), starting from the cleaned gaze data
+(`03-webgazeR.qmd`; time 0 = word onset):
+
+1. `gaze_sub`: long format, one row per gaze sample × image (`aoi` =
+   target, cohort, unrelated), with `Looks` (1/0) and `time_bin`, in the
+   analysis window (see below).
+2. `gaze_head2head`: per participant × trial × bin, the number of samples
+   on the cohort and on the unrelated image (U). Bins with no looks to
+   either are dropped. `cohort_win` = 1 if the cohort has more samples, 0 if
+   the unrelated image has more; **ties are dropped**, as in the power
+   analysis.
+3. `gaze_counts`: per participant × time bin, `cohort_looks` = number of
+   cohort-winning bins out of `all_looks` contributing bins.
+
+(In the power file the image column is called `condition`; here it is
+`aoi`, because `condition` is the webcam condition.)
+
+**Bin size.** The registered report uses 50 ms bins, but its footnote says
+to use 100 ms bins if any participant × trial × bin has no valid sample.
+The check below applies that rule.
+
+```{r}
+gaze_aoi <- readRDS(file.path(in_dir, "gaze_aoi.rds"))
+
+# Analysis window from the registered report: "from stimulus onset (100 ms)
+# to 1200 ms", on the audio-clip clock. Each clip starts with 100 ms of
+# silence, so 100 ms = word onset. Gaze time here is ms from word onset
+# (03-webgazeR.qmd), so the window is 0 to 1100 ms from word onset.
+audio_silence <- 100
+window_audio <- c(100, 1200) # ms from the start of the audio clip
+window <- window_audio - audio_silence # ms from word onset: 0 to 1100
+
+# all time-course plots span the analysis window
+time_axis <- list(
+  scale_x_continuous(breaks = seq(window[1], window[2], 200)),
+  coord_cartesian(xlim = window)
+)
+
+make_gaze_sub <- function(bin) {
+  gaze_aoi %>%
+    dplyr::filter(time >= window[1], time < window[2]) %>%
+    dplyr::select(subject, condition, trial, time, target, cohort, unrelated) %>%
+    tidyr::pivot_longer(
+      c(target, cohort, unrelated),
+      names_to = "aoi", values_to = "Looks"
+    ) %>%
+    dplyr::mutate(time_bin = floor(time / bin) * bin)
+}
+
+# Share of participant x trial x bin cells with no valid sample
+empty_share <- function(bin) {
+  binned <- make_gaze_sub(bin) %>% dplyr::distinct(subject, trial, time_bin)
+  binned %>%
+    dplyr::distinct(subject, trial) %>%
+    tidyr::crossing(time_bin = seq(window[1], window[2] - bin, by = bin)) %>%
+    dplyr::anti_join(binned, by = c("subject", "trial", "time_bin")) %>%
+    nrow() / (dplyr::n_distinct(binned$subject, binned$trial) *
+                length(seq(window[1], window[2] - bin, by = bin))) * 100
+}
+
+pct_empty_50 <- empty_share(50)
+bin_size <- if (pct_empty_50 > 0) 100 else 50
+
+tibble::tibble(
+  `% empty cells at 50 ms` = pct_empty_50,
+  `bin size used (ms)` = bin_size,
+  `% empty cells at bin size used` = empty_share(bin_size)
+) %>%
+  kable(digits = 1)
+```
+
+```{r}
+gaze_sub <- make_gaze_sub(bin_size)
+
+gaze_head2head <- gaze_sub %>%
+  dplyr::filter(aoi %in% c("cohort", "unrelated")) %>%
+  dplyr::group_by(subject, condition, trial, time_bin) %>%
+  dplyr::summarise(
+    cohort = sum(Looks[aoi == "cohort"], na.rm = TRUE),
+    unrelated = sum(Looks[aoi == "unrelated"], na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  dplyr::filter(cohort + unrelated > 0) %>%
+  dplyr::mutate(
+    cohort_win = dplyr::case_when(
+      cohort > unrelated ~ 1L,
+      cohort < unrelated ~ 0L,
+      TRUE ~ NA_integer_ # tie
+    )
+  )
+
+# how many bins were ties (dropped)
+gaze_head2head %>%
+  dplyr::summarise(
+    bins = dplyr::n(),
+    ties = sum(is.na(cohort_win)),
+    pct_ties = 100 * mean(is.na(cohort_win))
+  ) %>%
+  kable(digits = 1)
+
+gaze_head2head <- gaze_head2head %>% dplyr::filter(!is.na(cohort_win))
+
+gaze_counts <- gaze_head2head %>%
+  dplyr::summarise(
+    cohort_looks = sum(cohort_win),
+    all_looks = dplyr::n(),
+    .by = c(subject, condition, time_bin)
+  ) %>%
+  dplyr::mutate(
+    unrelated_looks = all_looks - cohort_looks,
+    # standard webcam is the reference (treatment coding: high quality = 1)
+    camera = factor(condition, levels = c("LQC", "HQC"),
+                    labels = c("Standard", "HighQuality")),
+    participant = factor(subject),
+    time = time_bin
+  ) %>%
+  dplyr::arrange(participant, time) %>%
+  as.data.frame()
+
+# AR(1) series start at each participant's first time bin
+gaze_counts$start_event <- start_event(
+  gaze_counts, column = "time", event = "participant"
+)$start.event
+
+gamm_dat <- gaze_counts
+
+gamm_dat %>%
+  dplyr::group_by(camera) %>%
+  dplyr::summarise(
+    participants = dplyr::n_distinct(participant),
+    rows = dplyr::n(),
+    mean_all_looks = mean(all_looks)
+  ) %>%
+  kable(digits = 1)
+```
+
+### GAMM: unordered camera factor (@lst-gamm)
+
+Fit once without the AR term to estimate ρ from the lag-1 residual
+autocorrelation, then refit with AR(1).
+
+```{r}
+options(contrasts = rep("contr.treatment", 2))
+
+gamm_formula <- cbind(cohort_looks, unrelated_looks) ~ 1 + camera +
+  s(time, by = camera, k = 10) +
+  s(participant, by = camera, bs = "re") +
+  s(time, participant, by = camera, bs = "re")
+
+m0 <- bam(gamm_formula, family = binomial(), method = "fREML",
+          discrete = TRUE, data = gamm_dat, na.action = na.omit)
+rho <- acf(residuals(m0, type = "pearson"), plot = FALSE)$acf[2]
+
+m1 <- bam(gamm_formula, family = binomial(), method = "fREML",
+          discrete = TRUE, data = gamm_dat, na.action = na.omit,
+          rho = rho, AR.start = gamm_dat$start_event)
+
+rho
+summary(m1)
+```
+
+### GAMM: ordered camera factor (@lst-gamm-ordered)
+
+Baseline smooth for the standard webcam plus a difference smooth for the
+high-quality webcam.
+
+```{r}
+gamm_dat$camera_ord <- factor(gamm_dat$camera, ordered = TRUE)
+
+gamm_formula_ord <- cbind(cohort_looks, unrelated_looks) ~ 1 + camera_ord +
+  s(time) + s(time, by = camera_ord) +
+  s(participant, bs = "re") + s(participant, by = camera_ord, bs = "re") +
+  s(participant, time, bs = "re") + s(participant, time, by = camera_ord, bs = "re")
+
+o0 <- bam(gamm_formula_ord, family = binomial(), method = "fREML",
+          discrete = TRUE, data = gamm_dat, na.action = na.omit)
+rho_ord <- acf(residuals(o0, type = "pearson"), plot = FALSE)$acf[2]
+
+o1 <- bam(gamm_formula_ord, family = binomial(), method = "fREML",
+          discrete = TRUE, data = gamm_dat, na.action = na.omit,
+          rho = rho_ord, AR.start = gamm_dat$start_event)
+
+rho_ord
+summary(o1)
+```
+
+### Difference curve with simultaneous CIs (unordered model; ordered as a check)
+
+From the ordered-factor model: the difference between the high-quality and
+standard webcam curves over time (parametric camera term + the
+high-quality difference smooth), on the log-odds scale, with
+**simultaneous** 95% confidence intervals (Krause et al., 2024), computed
+with `itsadug::get_difference(sim.ci = TRUE)` as planned in the Stage 1
+report. A
+simultaneous interval covers the whole curve at once, so time windows
+where it excludes 0 can be read as significant without inflating error
+across time points. As planned in the Stage 1 report, α is Bonferroni-
+corrected for the number of difference smooths tested; this model has one
+(high quality vs. standard), so the correction is α / 1.
+
+```{r}
+n_comparisons <- 1 # difference smooths tested: high quality vs. standard
+alpha_bonf <- 0.05 / n_comparisons
+
+# {itsadug}: difference between the two webcams' curves (High quality -
+# Standard), random effects removed, with simultaneous CIs (Simpson's
+# method: unconditional posterior covariance, 10,000 draws). `f` sets the
+# CI level, so the Bonferroni-corrected alpha enters through `f`.
+f_bonf <- qnorm(1 - alpha_bonf / 2)
+
+# Difference curve + simultaneous CI for one model. `by` is the camera
+# variable of that model; returns the curve, critical value, and the
+# windows where the simultaneous CI excludes 0.
+sim_diff_curve <- function(model, by) {
+  set.seed(1)
+  d <- get_difference(
+    model,
+    comp = setNames(list(c("HighQuality", "Standard")), by),
+    cond = list(time = seq(min(gamm_dat$time), max(gamm_dat$time),
+                           length.out = 200)), # >= 200 points for sim.ci
+    rm.ranef = TRUE,
+    sim.ci = TRUE,
+    f = f_bonf,
+    print.summary = FALSE
+  )
+  # simultaneous critical value implied by itsadug's interval (sim.CI / SE)
+  crit <- unname(median(d$sim.CI / (d$CI / f_bonf)))
+  curve <- d %>%
+    dplyr::transmute(
+      time,
+      fit = difference,
+      se = CI / f_bonf,
+      lower_sim = difference - sim.CI, upper_sim = difference + sim.CI,
+      lower_pw = difference - CI, upper_pw = difference + CI,
+      sig = lower_sim > 0 | upper_sim < 0
+    )
+  runs <- rle(curve$sig)
+  run_end <- cumsum(runs$lengths)
+  run_start <- run_end - runs$lengths + 1
+  windows <- tibble::tibble(
+    start = curve$time[run_start[runs$values]],
+    end = curve$time[run_end[runs$values]],
+    direction = ifelse(curve$fit[run_start[runs$values]] > 0,
+                       "High quality > Standard", "Standard > High quality")
+  )
+  list(curve = curve, crit = crit, sig_windows = windows)
+}
+
+# Unordered model (reported, as for the other descriptive results);
+# ordered model kept as a check
+ds_unord <- sim_diff_curve(m1, "camera")
+ds_ord <- sim_diff_curve(o1, "camera_ord")
+
+diff_curve <- ds_unord$curve
+crit <- ds_unord$crit
+sig_windows <- ds_unord$sig_windows
+
+tibble::tibble(model = c("Ordered", "Unordered"),
+               critical_value = c(ds_ord$crit, ds_unord$crit),
+               alpha = alpha_bonf) %>% kable(digits = 3)
+dplyr::bind_rows(Ordered = ds_ord$sig_windows, Unordered = ds_unord$sig_windows,
+                 .id = "model") %>%
+  kable(digits = 0, caption = "Time windows where the simultaneous CI excludes 0")
+```
+
+
+### Preregistered onset comparison (H1b; @lst-onset, @lst-onset-ordered)
+
+This is the onset analysis as written in the Stage 1 report: each webcam's
+own onset, then the difference between them. The onset reported for H1b is
+the **divergence onset** in the next section; this comparison is kept so
+both can be reported.
+
+`get_onsets()` simulates 10,000 curves from each model; the onset in each
+simulation is the earliest time the predicted log-odds is reliably above
+its value at word onset. Paired simulations give the onset difference
+(high quality − standard): positive = the cohort effect starts later with
+the high-quality webcam. Times are in ms from word onset, in steps of the
+bin size (a bin is labelled by its start).
+
+```{r}
+#| results: hide
+onsets_comp <- get_onsets(
+  model = m1,
+  time_var = "time",
+  by_var = "camera",
+  compare = TRUE,
+  n_samples = 10000,
+  seed = 1
+)
+
+onsets_comp_ord <- get_onsets(
+  model = o1,
+  time_var = "time",
+  by_var = "camera_ord",
+  compare = TRUE,
+  n_samples = 10000,
+  seed = 1
+)
+```
+
+```{r}
+onset_table <- dplyr::bind_rows(
+  onsets_comp$summaries %>%
+    dplyr::rename(curve = camera) %>%
+    dplyr::mutate(model = "Unordered"),
+  onsets_comp_ord$summaries %>%
+    dplyr::rename(curve = camera_ord) %>%
+    dplyr::mutate(model = "Ordered")
+) %>%
+  dplyr::select(model, estimate_type, curve,
+                median = time_median,
+                HDI_lower = time_HDI_lower95, HDI_upper = time_HDI_upper95,
+                undetected_pct)
+
+kable(onset_table, digits = 0)
+```
+
+```{r}
+#| label: fig-gamm-onsets
+#| fig-cap: "Model-predicted probability of a cohort-dominant bin over time (unordered GAMM), with 95% CIs. Dashed lines: median onset per webcam."
+#| fig-width: 7
+#| fig-height: 4
+cam_cols <- c(Standard = "#f47230", HighQuality = "#257de0")
+cam_labels <- c(Standard = "Standard webcam", HighQuality = "High-quality webcam")
+
+onset_medians <- onsets_comp$summaries %>%
+  dplyr::filter(estimate_type == "simple onset")
+
+onset_plot <- onsets_comp$predictions %>%
+  dplyr::filter(curve_type == "single curve") %>%
+  ggplot(aes(time, predicted_response, colour = camera, fill = camera)) +
+  geom_hline(yintercept = 0.5, colour = "grey70") +
+  geom_ribbon(aes(ymin = lower95_response, ymax = upper95_response),
+              alpha = 0.2, colour = NA) +
+  geom_line(linewidth = 1) +
+  geom_vline(data = onset_medians,
+             aes(xintercept = time_median, colour = camera),
+             linetype = "dashed") +
+  scale_colour_manual(values = cam_cols, labels = cam_labels, name = NULL) +
+  scale_fill_manual(values = cam_cols, labels = cam_labels, name = NULL) +
+  time_axis +
+  labs(x = "Time from word onset (ms)",
+       y = "P(cohort > unrelated)") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
+
+onset_plot
+
+ggsave(file.path(out_dir, "gamm_onsets.png"), onset_plot,
+       width = 7, height = 4, dpi = 300, bg = "white")
+```
+
+### Divergence onset (H1b, reported)
+
+**This is the onset reported for H1b.** It departs from the Stage 1 plan,
+which compared each webcam's own onset (previous section); the deviation
+should be noted in the Stage 2 report.
+
+`get_onsets()` with `difference_curve = TRUE` takes the difference between
+the two webcams' predicted curves (log-odds) and finds the earliest time it
+rises reliably above its value at word onset, i.e. when the webcams start
+to diverge. Because the direction of the divergence was not fixed in
+advance, both directions are tested for both models:
+
+- **High quality − Standard** (`reverse = FALSE`): the direction predicted by
+  H1b (high-quality webcam ahead).
+- **Standard − High quality** (`reverse = TRUE`): the standard webcam ahead.
+
+`undetected_pct` is the percentage of simulations in which no divergence
+was found in that direction.
+
+```{r}
+#| results: hide
+diffcurve_onsets <- list()
+for (mod in c("Unordered", "Ordered")) {
+  for (rev in c(FALSE, TRUE)) {
+    diffcurve_onsets[[paste(mod, rev)]] <- get_onsets(
+      model = if (mod == "Unordered") m1 else o1,
+      time_var = "time",
+      by_var = if (mod == "Unordered") "camera" else "camera_ord",
+      difference_curve = TRUE,
+      reverse = rev,
+      n_samples = 10000,
+      seed = 1
+    )
+  }
+}
+```
+
+```{r}
+divergence_table <- purrr::imap_dfr(diffcurve_onsets, function(x, key) {
+  sm <- x$summaries
+  tibble::tibble(
+    model = sub(" .*", "", key),
+    difference = as.character(sm[[2]]), # e.g. "Standard - HighQuality"
+    predicted_by_H1b = !grepl("TRUE$", key),
+    median = sm$time_median,
+    HDI_lower = sm$time_HDI_lower95,
+    HDI_upper = sm$time_HDI_upper95,
+    undetected_pct = sm$undetected_pct
+  )
+})
+
+kable(divergence_table, digits = 0)
+write.csv(divergence_table, file.path(out_dir, "divergence_onset_table.csv"), row.names = FALSE)
+```
+
+Figure of the ordered model's difference curve with simultaneous CIs.
+
+```{r}
+#| label: fig-diff-simultaneous
+#| fig-width: 7
+#| fig-height: 4
+
+# Unordered model: difference curve (High quality - Standard) with
+# simultaneous CI, plus the divergence onset (Standard - High quality: the
+# direction the curves actually diverge in) as median + 95% HDI below it
+y_rng <- range(c(ds_unord$curve$lower_sim, ds_unord$curve$upper_sim))
+div_y <- y_rng[1] - 0.08 * diff(y_rng)
+
+diff_panel <- function(ds, onset_key, title) {
+  div <- diffcurve_onsets[[onset_key]]$summaries
+  ggplot(ds$curve, aes(time, fit)) +
+    geom_rect(data = ds$sig_windows,
+              aes(xmin = start, xmax = end, ymin = -Inf, ymax = Inf),
+              inherit.aes = FALSE, fill = "#f47230", alpha = 0.15) +
+    geom_hline(yintercept = 0, colour = "grey50") +
+    geom_ribbon(aes(ymin = lower_sim, ymax = upper_sim), fill = "grey40", alpha = 0.25) +
+    geom_line(aes(y = lower_pw), linetype = "dashed", colour = "grey40") +
+    geom_line(aes(y = upper_pw), linetype = "dashed", colour = "grey40") +
+    geom_line(linewidth = 1, colour = "grey10") +
+    geom_errorbarh(data = div,
+                   aes(xmin = time_HDI_lower95, xmax = time_HDI_upper95, y = div_y),
+                   height = 0, linewidth = 1, inherit.aes = FALSE) +
+    geom_point(data = div, aes(x = time_median, y = div_y),
+               size = 2.5, inherit.aes = FALSE) +
+    time_axis +
+    coord_cartesian(xlim = window, ylim = c(div_y, y_rng[2])) +
+    labs(title = title, x = "Time from word onset (ms)",
+         y = "High quality \u2212 Standard (log-odds)") +
+    theme_minimal(base_size = 12) +
+    theme(panel.grid.minor = element_blank(),
+          plot.title = element_text(size = 12))
+}
+
+diff_sim_plot <- diff_panel(ds_unord, "Unordered TRUE", NULL)
+
+diff_sim_plot
+
+ggsave(file.path(out_dir, "diff_curve_simultaneous.png"), diff_sim_plot,
+       width = 7, height = 4, dpi = 300, bg = "white")
+ggsave(file.path(out_dir, "diff_curve_simultaneous.pdf"), diff_sim_plot,
+       width = 7, height = 4, device = cairo_pdf)
+```
+
+```{r}
+#| label: fig-diffcurve-onset
+#| fig-cap: "Difference between webcams (Standard − High quality) in the log-odds of a cohort-dominant bin, with 95% CI (unordered GAMM). Dashed line and shaded band: median divergence onset and its 95% HDI."
+#| fig-width: 7
+#| fig-height: 4
+dc <- diffcurve_onsets[["Unordered TRUE"]]
+dc_onset <- dc$summaries
+
+diffcurve_plot <- dc$predictions %>%
+  ggplot(aes(time, predicted)) +
+  annotate("rect",
+           xmin = dc_onset$time_HDI_lower95, xmax = dc_onset$time_HDI_upper95,
+           ymin = -Inf, ymax = Inf, fill = "grey85", alpha = 0.6) +
+  geom_hline(yintercept = 0, colour = "grey60") +
+  geom_ribbon(aes(ymin = lower95, ymax = upper95), fill = "grey40", alpha = 0.2) +
+  geom_line(linewidth = 1, colour = "grey15") +
+  geom_vline(xintercept = dc_onset$time_median, linetype = "dashed", colour = "grey15") +
+  annotate("text", x = dc_onset$time_median, y = Inf, vjust = 1.5, hjust = -0.05,
+           label = sprintf("Divergence onset: %d ms", round(dc_onset$time_median)),
+           size = 3.5, colour = "grey15") +
+  time_axis +
+  labs(x = "Time from word onset (ms)",
+       y = "Standard − High quality (log-odds)") +
+  theme_minimal(base_size = 12) +
+  theme(panel.grid.minor = element_blank())
+
+diffcurve_plot
+
+ggsave(file.path(out_dir, "gamm_diffcurve_onset.png"), diffcurve_plot,
+       width = 7, height = 4, dpi = 300, bg = "white")
+```
+
+### Figure and smooth-term table for the manuscript
+
+```{r}
+# Smooth terms of the unordered GAMM, with readable labels
+cam_name <- c(Standard = "standard webcam", HighQuality = "high-quality webcam")
+smooth_table <- as.data.frame(summary(m1)$s.table) %>%
+  tibble::rownames_to_column("term") %>%
+  dplyr::mutate(
+    cam = sub(".*camera", "", term),
+    label = dplyr::case_when(
+      grepl("^s\\(time\\)", term) ~ paste("Time smooth:", cam_name[cam]),
+      grepl("^s\\(participant\\)", term) ~ paste("Participant random intercepts:", cam_name[cam]),
+      grepl("^s\\(time,participant\\)", term) ~ paste("Random slopes for time:", cam_name[cam])
+    )
+  ) %>%
+  dplyr::select(label, edf, ref_df = Ref.df, chi_sq = Chi.sq, p = `p-value`)
+
+kable(smooth_table, digits = 3)
+```
+
+```{r}
+#| label: fig-gamm-results
+#| fig-width: 12
+#| fig-height: 8
+library(patchwork)
+
+# (A) model-predicted curves + empirical means (averaged across participants)
+empirical <- gamm_dat %>%
+  dplyr::mutate(prop = cohort_looks / all_looks) %>%
+  dplyr::group_by(camera, participant, time) %>%
+  dplyr::summarise(prop = mean(prop), .groups = "drop") %>%
+  dplyr::group_by(camera, time) %>%
+  dplyr::summarise(prop = mean(prop), .groups = "drop")
+# (plotted at the bin start, the same time value the model uses)
+
+pred <- onsets_comp$predictions %>%
+  dplyr::filter(curve_type == "single curve")
+
+panel_a <- ggplot(pred, aes(time, predicted_response, colour = camera, fill = camera)) +
+  geom_hline(yintercept = 0.5, colour = "grey70") +
+  geom_ribbon(aes(ymin = lower95_response, ymax = upper95_response),
+              alpha = 0.2, colour = NA) +
+  geom_line(linewidth = 1) +
+  geom_point(data = empirical, aes(time, prop, colour = camera),
+             shape = 4, size = 2, stroke = 1, inherit.aes = FALSE) +
+  scale_colour_manual(values = cam_cols, labels = cam_labels, name = NULL) +
+  scale_fill_manual(values = cam_cols, labels = cam_labels, name = NULL) +
+  scale_y_continuous(labels = scales::percent) +
+  time_axis +
+  labs(x = "Time from word onset (ms)",
+       y = "Cohort-dominant bins") +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank(),
+        plot.title = element_text(face = "bold"))
+
+# (B-D) distributions of onset estimates across the 10,000 simulations
+# (preregistered per-webcam onsets and their difference, unordered model)
+onset_hist <- function(type, cam, colour, xlab, xlim = NULL) {
+  smp <- onsets_comp$samples %>%
+    dplyr::filter(estimate_type == type, camera == cam, !is.na(time))
+  sm <- onsets_comp$summaries %>%
+    dplyr::filter(estimate_type == type, camera == cam)
+  p <- ggplot(smp, aes(time)) +
+    # bars match the analysis bin size (onsets themselves are on a 1 ms grid)
+    geom_histogram(binwidth = bin_size, boundary = 0, fill = colour,
+                   colour = "white", alpha = 0.8) +
+    geom_errorbarh(data = sm,
+                   aes(xmin = time_HDI_lower95, xmax = time_HDI_upper95, y = 0),
+                   height = 0, linewidth = 1, inherit.aes = FALSE) +
+    geom_point(data = sm, aes(x = time_median, y = 0), size = 2.5) +
+    labs(x = xlab, y = "Frequency") +
+    theme_minimal(base_size = 11) +
+    theme(panel.grid.minor = element_blank(),
+          plot.title = element_text(size = 11))
+  if (!is.null(xlim)) {
+    p <- p + scale_x_continuous(breaks = seq(xlim[1], xlim[2], 200)) +
+      coord_cartesian(xlim = xlim)
+  }
+  p
+}
+
+panel_b <- onset_hist("simple onset", "Standard", cam_cols[["Standard"]],
+                      "Onset (ms from word onset)", window) +
+  ggtitle("Standard webcam")
+panel_c <- onset_hist("simple onset", "HighQuality", cam_cols[["HighQuality"]],
+                      "Onset (ms from word onset)", window) +
+  ggtitle("High-quality webcam")
+panel_d <- onset_hist("comparison of onsets", "HighQuality - Standard", "grey55",
+                      "Onset difference (ms)") +
+  geom_vline(xintercept = 0, colour = "grey40", linetype = "dotted") +
+  ggtitle("High quality \u2212 Standard")
+
+# Divergence onsets are shown on the difference-curve figure
+# (fig-diff-simultaneous), so they are not repeated here.
+
+# A across the top; B-D in one row underneath
+gamm_fig <- panel_a / (panel_b | panel_c | panel_d) +
+  plot_layout(heights = c(1.3, 1)) +
+  plot_annotation(tag_levels = "A") &
+  theme(plot.tag = element_text(face = "bold"))
+gamm_fig
+
+ggsave(file.path(out_dir, "gamm_figure.png"), gamm_fig,
+       width = 12, height = 8, dpi = 300, bg = "white")
+ggsave(file.path(out_dir, "gamm_figure.pdf"), gamm_fig,
+       width = 12, height = 8, device = cairo_pdf)
+```
+
+```{r}
+saveRDS(
+  list(
+    data = gamm_dat,
+    bin_size = bin_size,
+    pct_empty_50 = pct_empty_50,
+    window = window,
+    unordered = list(model = m1, rho = rho, onsets = onsets_comp),
+    ordered = list(model = o1, rho = rho_ord, onsets = onsets_comp_ord),
+    divergence = diffcurve_onsets, # reported H1b onset (both models, both directions)
+    divergence_table = divergence_table,
+    smooth_table = smooth_table,
+    diff_simultaneous = list(
+      curve = diff_curve, crit = crit, alpha = alpha_bonf,
+      n_comparisons = n_comparisons, sig_windows = sig_windows
+    ),
+    diff_simultaneous_ordered = list(
+      curve = ds_ord$curve, crit = ds_ord$crit, alpha = alpha_bonf,
+      n_comparisons = n_comparisons, sig_windows = ds_ord$sig_windows
+    ),
+    rho_values = c(unordered = rho, ordered = rho_ord),
+    n_participants = table(dplyr::distinct(gamm_dat, participant, camera)$camera),
+    unordered_s_table = as.data.frame(summary(m1)$s.table),
+    smooth_table_ord = as.data.frame(summary(o1)$s.table),
+    p_table = as.data.frame(summary(m1)$p.table),
+    p_table_ord = as.data.frame(summary(o1)$p.table),
+    predictions = pred,
+    empirical = empirical,
+    onset_table = onset_table # preregistered per-webcam onset comparison
+  ),
+  file.path(out_dir, "gamm_onset_results.rds")
+)
+write.csv(onset_table, file.path(out_dir, "onset_table.csv"), row.names = FALSE)
+```
+
+## Attrition (Calibration Failure) (H1c)
+
+**Hypothesis (H1c):** attrition due to calibration failure will be lower in
+the high-quality webcam condition than in the standard-quality webcam
+condition.
+
+Per the registered report, calibration is coded 1 = passed calibration and
+0 = failed calibration, and we fit a logistic regression with `glm()`
+predicting calibration from webcam condition. The sample is **every
+participant who started the study** (`calibration_status.csv` from
+`02-filter.qmd`, N = 118), since calibration happens before any other
+exclusion.
+
+```{r}
+calib <- read.csv(file.path(in_dir, "calibration_status.csv")) %>%
+  dplyr::mutate(
+    # standard-quality webcam is the reference level, so the model's
+    # coefficient is high-quality vs. standard
+    camera = factor(
+      condition,
+      levels = c("LQC", "HQC"),
+      labels = c("Standard", "High quality")
+    )
+  )
+
+calib %>%
+  dplyr::group_by(camera) %>%
+  dplyr::summarise(
+    n = dplyr::n(),
+    passed = sum(calibration),
+    failed = sum(1 - calibration),
+    pct_failed = round(100 * mean(1 - calibration), 1)
+  ) %>%
+  kable()
+```
+
+Because H1c is directional (high-quality > standard in the probability of
+passing calibration), all tests below are **one-tailed** (α = .05):
+
+- one-tailed *p* = P(Z ≥ z), the upper tail only, so a difference in the
+  opposite direction gives *p* > .5;
+- confidence intervals are 90% (two-sided), which matches a one-tailed
+  test at α = .05: the 90% CI excludes 0 exactly when the one-tailed
+  *p* < .05.
+
+### Fit the model
+
+```{r}
+attrition_glm <- glm(
+  calibration ~ camera,
+  data = calib,
+  family = binomial(link = "logit")
+)
+
+summary(attrition_glm)
+```
+
+One-tailed test of the camera coefficient (log-odds of passing,
+high-quality vs. standard):
+
+```{r}
+coef_tab <- summary(attrition_glm)$coefficients
+z_coef <- coef_tab["cameraHigh quality", "z value"]
+
+tibble::tibble(
+  term = "camera: High quality vs. Standard",
+  `log-odds` = coef_tab["cameraHigh quality", "Estimate"],
+  SE = coef_tab["cameraHigh quality", "Std. Error"],
+  z = z_coef,
+  `p (one-tailed)` = pnorm(z_coef, lower.tail = FALSE)
+) %>%
+  kable(digits = 3)
+```
+
+### Predicted probability of passing calibration
+
+Model-based probability of passing calibration in each condition, shown as
+a percentage with 90% CIs.
+
+```{r}
+ci_level <- 0.90 # matches the one-tailed test at alpha = .05
+
+attrition_pred <- avg_predictions(attrition_glm, by = "camera", conf_level = ci_level)
+
+attrition_pred %>%
+  as.data.frame() %>%
+  dplyr::transmute(
+    camera,
+    `Pass (%)` = 100 * estimate,
+    `90% CI low` = 100 * conf.low,
+    `90% CI high` = 100 * conf.high
+  ) %>%
+  kable(digits = 1)
+```
+
+### Difference between conditions (percentage points)
+
+The average difference in the probability of passing calibration,
+high-quality minus standard, in percentage points. A positive value means
+the high-quality webcam led to fewer calibration failures (lower
+attrition), the direction predicted by H1c.
+
+```{r}
+# 90% CI to match the one-tailed test at alpha = .05
+attrition_diff <- avg_comparisons(
+  attrition_glm,
+  variables = "camera",
+  conf_level = ci_level
+)
+
+attrition_diff_tab <- attrition_diff %>%
+  as.data.frame() %>%
+  dplyr::transmute(
+    contrast,
+    `Difference (pp)` = 100 * estimate,
+    `90% CI low` = 100 * conf.low,
+    `90% CI high` = 100 * conf.high,
+    z = statistic,
+    # H1: difference > 0, so the p-value is the upper tail only
+    `p (one-tailed)` = pnorm(statistic, lower.tail = FALSE)
+  )
+
+attrition_diff_tab %>% kable(digits = 3)
+```
+
+```{r}
+# Save for the manuscript
+saveRDS(
+  list(
+    model = attrition_glm,
+    predictions = attrition_pred,
+    difference = attrition_diff,
+    difference_one_tailed = attrition_diff_tab,
+    conf_level = ci_level # for the manuscript text (R/report.R)
+  ),
+  file.path(out_dir, "attrition_results.rds")
+)
+```
+
+### Values used in the manuscript
+
+The manuscript's Results text pulls these formatted numbers inline via
+`attrition_results()` in `R/report.R`.
+
+```{r}
+source(here::here("R", "report.R"))
+str(attrition_results(readRDS(file.path(out_dir, "attrition_results.rds"))))
+```

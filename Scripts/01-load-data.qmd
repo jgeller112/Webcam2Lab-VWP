@@ -1,6 +1,8 @@
 ---
 title: "01-data-load"
-format: html
+execute:
+  warning: false
+  message: false
 ---
 
 ## Overview
@@ -36,6 +38,7 @@ library(dplyr) # data wrangling
 library(tidyr) # reshaping helpers
 library(ggplot2) # plotting (used in later scripts)
 library(knitr) # kable() for nicer table output in this document
+library(tinytable)
 ```
 
 ## Load and Merge Webcam Gaze Data
@@ -48,7 +51,7 @@ separate calibration CSV per session that we don't want to analyze.
 ```{r}
 # All CSVs exported for this task
 vwp_files <- list.files(
-  here::here("Data", "data_exp_272183-vall", "uploads"),
+  here::here("Data", "Expt1", "Raw", "Eye-tracking", "uploads"),
   pattern = "\\.csv$",
   full.names = TRUE
 )
@@ -70,8 +73,10 @@ participants, and the eye-tracking screen is the 4th).
 ```{r}
 # Gorilla writes gaze files as full paths, so working directory doesn't
 # strictly matter here, but merge_webcam_files() expects it to be set to
-# the folder containing the uploads.
-setwd(here::here("Data", "data_exp_272183-vall", "uploads"))
+# the folder containing the uploads. Switch there just for this call and
+# switch back afterwards (leaving it changed makes knitr warn).
+old_wd <- setwd(here::here("Data", "Expt1", "Raw", "Eye-tracking", "uploads"))
+
 
 edat <- merge_webcam_files(
   vwp_paths_filtered,
@@ -79,12 +84,17 @@ edat <- merge_webcam_files(
   kind = "gorilla",
   col_map = list(
     subject = "`Participant Private ID`",
-    trial = "`Spreadsheet Index`",
+    # Trial Number (not Spreadsheet Index, which is offset by 4-6 and
+    # differs across participants) so gaze trials line up with the
+    # behavioral trial numbers in the task export
+    trial = "`Trial Number`",
     time = "Elapsed",
     x = "`Predicted Gaze X Normalised",
     y = "Predicted Gaze Y Normalised"
   )
 )
+
+setwd(old_wd)
 ```
 
 ```{r}
@@ -101,8 +111,34 @@ all participants.
 
 ```{r}
 agg_eye_data <- read.csv(
-  here::here("Data", "data_exp_272183-vall", "data_exp_272183-vall_tasks.csv")
+  here::here("Data", "Expt1", "Questionaires", "data_exp_272183-vall_tasks.csv")
 )
+```
+
+### Add 69LQC (run under a different Gorilla experiment)
+
+Participant 69LQC (private ID 17047390) was run with the standard-quality
+webcam but, by mistake, through Gorilla experiment 298810, where they
+were given the public ID "1NCR". Their gaze files are already in the
+uploads folder (gaze is matched on the private ID). Here we append their
+task data to the main export and relabel the public ID as "69LQC" so the
+condition is coded correctly. The raw Gorilla files are left unchanged.
+
+```{r}
+relabel_ids <- c("1NCR" = "69LQC")
+
+extra_tasks <- read.csv(
+  here::here("Data", "Expt1", "Questionaires", "data_exp_298810-vall_tasks.csv"),
+  # same columns as the main export: read with the same types so the
+  # two stack cleanly
+  colClasses = vapply(agg_eye_data, function(x) class(x)[1], character(1))
+) %>%
+  dplyr::filter(Participant.Public.ID %in% names(relabel_ids)) %>%
+  dplyr::mutate(Participant.Public.ID = unname(relabel_ids[Participant.Public.ID]))
+
+stopifnot(identical(names(extra_tasks), names(agg_eye_data)), nrow(extra_tasks) > 0)
+
+agg_eye_data <- dplyr::bind_rows(agg_eye_data, extra_tasks)
 ```
 
 ### Clean, filter, and rename the trial-level fields
@@ -229,11 +265,60 @@ demographics task rows and tidy them into a single row per subject.
 
 ```{r}
 agg_quest_data <- read.csv(
-  here::here("Data", "data_exp_272183-vall", "data_exp_272183-vall_questionnaires.csv")
+  here::here(
+    "Data",
+    "Expt1",
+    "Questionaires",
+    "data_exp_272183-vall_questionnaires.csv"
+  )
 )
 ```
 
+The 69LQC questionnaire (see above) comes from experiment 298810, whose
+export has one row per participant with each column prefixed by its
+questionnaire node (e.g. `questionnaire-rusc response-9 ...`). We keep the
+demographics node, strip the prefix so the columns match the main export,
+relabel the public ID, and append it.
+
 ```{r}
+extra_quest <- read.csv(
+  here::here("Data", "Expt1", "Questionaires", "data_exp_298810-vall_questionnaires.csv"),
+  check.names = FALSE, colClasses = "character"
+)
+demo_prefix <- "questionnaire-rusc " # the "Questionnaire (new)" node
+extra_quest <- extra_quest[extra_quest$`Participant Public ID` %in% names(relabel_ids), ]
+extra_quest <- extra_quest[, !grepl("^questionnaire-", names(extra_quest)) |
+                             startsWith(names(extra_quest), demo_prefix)]
+names(extra_quest) <- sub(demo_prefix, "", names(extra_quest), fixed = TRUE)
+extra_quest <- extra_quest %>%
+  janitor::clean_names() %>%
+  dplyr::mutate(participant_public_id = unname(relabel_ids[participant_public_id]))
+
+stopifnot(nrow(extra_quest) == length(relabel_ids),
+          all(extra_quest$task_name == "Questionnaire (new)"))
+
+# Stack as character (first_answer() and later steps convert types)
+agg_quest_data <- agg_quest_data %>%
+  janitor::clean_names() %>%
+  dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
+
+# every 69LQC column must exist in the main export
+stopifnot(all(names(extra_quest) %in% names(agg_quest_data)))
+
+agg_quest_data <- dplyr::bind_rows(agg_quest_data, extra_quest)
+```
+
+```{r}
+# The questionnaire was edited during data collection, so Gorilla exported
+# two sets of columns for the same questions: the original set and a
+# second set that janitor suffixes with "_1" (or "_2"). Early participants
+# answered in the first set, later ones in the second. `first_answer()`
+# merges them, taking whichever copy is non-blank for each participant.
+first_answer <- function(...) {
+  cols <- lapply(list(...), function(x) dplyr::na_if(trimws(as.character(x)), ""))
+  do.call(dplyr::coalesce, cols)
+}
+
 quest <- agg_quest_data %>%
 
   janitor::clean_names() %>%
@@ -242,48 +327,84 @@ quest <- agg_quest_data %>%
   # demographics task
   dplyr::filter(task_name == "Questionnaire (new)") %>%
 
-  # Gorilla exported two questions ("dialect" and "make up") with a
-  # duplicate column name; read.csv/janitor split each into a blank
-  # original and a second copy that actually holds the answer
-  # (response_3_object_6_response / response_10_object_2_make_up_1) -
-  # keep only the populated one and give everything readable names
-  dplyr::select(
-    participant_private_id,
-    participant_public_id,
-    age = response_1_object_4_value,
-    sex = response_2_object_5_response,
-    dialect = response_3_object_6_response,
-    ethnicity = response_4_object_7_response,
-    medication_impairment = response_9_object_3_response,
-    high_prescription = response_8_object_9_response,
-    english_before_4 = multiple_choice_object_10_response,
-    eye_glasses = response_10_object_2_eye_glasses,
-    contacts = response_10_object_2_contacts,
-    make_up = response_10_object_2_make_up_1,
-    hat = response_10_object_2_hat,
-    eyelashes = response_10_object_2_strip_individual_eyelashes,
-    race_american_indian_alaska_native = response_5_object_8_american_indian_alaska_native,
-    race_asian = response_5_object_8_asian,
-    race_native_hawaiian_pacific_islander = response_5_object_8_native_hawaiian_or_other_pacific_islander,
-    race_black_african_american = response_5_object_8_black_or_african_american,
-    race_white = response_5_object_8_white,
-    race_more_than_one = response_5_object_8_more_than_one_race,
-    race_decline_to_state = response_5_object_8_decline_to_state
-  ) %>%
-
-  dplyr::rename("subject" = "participant_private_id") %>%
-
-  mutate(
-    subject = as.factor(subject),
-    age = as.numeric(age),
+  dplyr::transmute(
+    subject = as.factor(participant_private_id),
     # same condition code embedded in participant_public_id as in emstr
-    condition = as.factor(sub("^[0-9]+", "", participant_public_id))
-  ) %>%
-
-  # Drop the raw public ID now that condition has been extracted from it
-  dplyr::select(-participant_public_id)
+    condition = as.factor(sub("^[0-9]+", "", participant_public_id)),
+    age = as.numeric(first_answer(response_1_object_4_value, response_1_object_4_value_1)),
+    # sex only appears in the first version of the questionnaire
+    sex = first_answer(response_2_object_5_response),
+    dialect = first_answer(response_3_object_6_response, response_3_object_6_response_1),
+    ethnicity = first_answer(response_4_object_7_response, response_4_object_7_response_1),
+    medication_impairment = first_answer(response_9_object_3_response, response_9_object_3_response_1),
+    high_prescription = first_answer(response_8_object_9_response, response_8_object_9_response_1),
+    english_before_4 = first_answer(multiple_choice_object_10_response, multiple_choice_object_10_response_1),
+    eye_glasses = first_answer(response_10_object_2_eye_glasses, response_10_object_2_eye_glasses_1),
+    contacts = first_answer(response_10_object_2_contacts, response_10_object_2_contacts_1),
+    make_up = first_answer(response_10_object_2_make_up, response_10_object_2_make_up_1, response_10_object_2_make_up_2),
+    hat = first_answer(response_10_object_2_hat, response_10_object_2_hat_1),
+    eyelashes = first_answer(response_10_object_2_strip_individual_eyelashes, response_10_object_2_strip_individual_eyelashes_1),
+    race_american_indian_alaska_native = first_answer(response_5_object_8_american_indian_alaska_native, response_5_object_8_american_indian_alaska_native_1),
+    race_asian = first_answer(response_5_object_8_asian, response_5_object_8_asian_1),
+    race_native_hawaiian_pacific_islander = first_answer(response_5_object_8_native_hawaiian_or_other_pacific_islander, response_5_object_8_native_hawaiian_or_other_pacific_islander_1),
+    race_black_african_american = first_answer(response_5_object_8_black_or_african_american, response_5_object_8_black_or_african_american_1),
+    race_white = first_answer(response_5_object_8_white, response_5_object_8_white_1),
+    race_more_than_one = first_answer(response_5_object_8_more_than_one_race, response_5_object_8_more_than_one_race_1),
+    race_decline_to_state = first_answer(response_5_object_8_decline_to_state, response_5_object_8_decline_to_state_1)
+  )
 
 kable(head(quest))
+```
+
+### Participant ID / condition key
+
+The questionnaire export is the cleanest one-row-per-participant record
+of who took part, so we use it as the participant key. It links Gorilla's
+private ID (`subject`, the ID used in the gaze and trial files) to the
+public ID (e.g. `"12HQC"`), the condition, and whether the participant
+passed or failed webcam calibration (`branch_qupe`, the Gorilla branch
+node that routes participants after calibration).
+
+```{r}
+subj_info <- agg_quest_data %>%
+
+  janitor::clean_names() %>%
+
+  dplyr::filter(task_name == "Questionnaire (new)") %>%
+
+  dplyr::transmute(
+    subject = as.factor(participant_private_id),
+    participant_public_id,
+    condition = as.factor(sub("^[0-9]+", "", participant_public_id)),
+    calibration = factor(branch_qupe, levels = c("Pass", "Fail"))
+  ) %>%
+
+  dplyr::distinct()
+
+# Should be exactly one row per participant
+stopifnot(!any(duplicated(subj_info$subject)))
+
+kable(head(subj_info))
+```
+
+```{r}
+# Attach the participant key to the gaze data so every gaze sample
+# carries its public ID, condition, and calibration status
+edat <- edat %>%
+  dplyr::mutate(subject = as.factor(subject)) %>%
+  dplyr::left_join(subj_info, by = "subject")
+
+# Any gaze subjects missing from the questionnaire key?
+setdiff(unique(as.character(edat$subject)), as.character(subj_info$subject))
+```
+
+### Participants per condition (all participants with gaze data)
+
+```{r}
+edat %>%
+  dplyr::distinct(subject, condition) %>%
+  dplyr::count(condition, name = "n_participants") %>%
+  kable()
 ```
 
 ### Summary Table of Questionnaire Responses
@@ -299,9 +420,13 @@ assignment rather than questionnaire responses, so they're excluded too.
 # Helper to turn "race_more_than_one" into "Race More Than One"
 title_case <- function(x) {
   words <- strsplit(gsub("_", " ", x), " ")
-  vapply(words, function(w) {
-    paste0(toupper(substring(w, 1, 1)), substring(w, 2), collapse = " ")
-  }, character(1))
+  vapply(
+    words,
+    function(w) {
+      paste0(toupper(substring(w, 1, 1)), substring(w, 2), collapse = " ")
+    },
+    character(1)
+  )
 }
 
 demo_summary <- quest %>%
@@ -310,13 +435,20 @@ demo_summary <- quest %>%
 
   # Blank strings are unanswered items; the vision/race items are coded
   # 0/1 checkboxes, so relabel them as No/Yes for a readable table
-  dplyr::mutate(dplyr::across(dplyr::everything(), ~ dplyr::na_if(as.character(.x), ""))) %>%
+  dplyr::mutate(dplyr::across(
+    dplyr::everything(),
+    ~ dplyr::na_if(as.character(.x), "")
+  )) %>%
   dplyr::mutate(dplyr::across(
     dplyr::everything(),
     ~ ifelse(.x == "1", "Yes", ifelse(.x == "0", "No", .x))
   )) %>%
 
-  tidyr::pivot_longer(dplyr::everything(), names_to = "question", values_to = "response") %>%
+  tidyr::pivot_longer(
+    dplyr::everything(),
+    names_to = "question",
+    values_to = "response"
+  ) %>%
   tidyr::drop_na(response) %>%
 
   # Count how often each response was given, as a percent of participants
@@ -350,7 +482,6 @@ kable(
 ```
 
 ```{r}
-
 trial_data_rt <- merge(emstr, audio_rt, by = c("subject", "trial"))
 
 head(trial_data_rt) %>%
@@ -361,17 +492,35 @@ head(trial_data_rt) %>%
 
 
 ```{r}
-
-samp_rate <- analyze_sampling_rate(edat, summary_stat = "Median")
+samp_rate <- analyze_sampling_rate(edat, summary_stat = "Mean")
 ```
 
 ```{r}
-
 samp_rate$subject <- as.factor(samp_rate$subject)
 samp_rate$trial <- as.factor(samp_rate$trial)
 
 
-trial_data <- left_join(trial_data_rt, samp_rate, by = c("subject", "trial"))
+trial_data <- left_join(trial_data_rt, samp_rate, by = c("subject", "trial")) %>%
+  # add public ID + calibration status (condition is already in emstr)
+  left_join(
+    dplyr::select(subj_info, subject, participant_public_id, calibration),
+    by = "subject"
+  )
 
 head(trial_data)
+```
+
+## Save Outputs
+
+Save the loaded data so `02-filter.qmd` can start from here without
+re-merging the raw gaze files.
+
+```{r}
+out_dir <- here::here("Data", "Expt1", "Processed")
+dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+
+saveRDS(edat, file.path(out_dir, "edat.rds"))
+saveRDS(trial_data, file.path(out_dir, "trial_data.rds"))
+saveRDS(quest, file.path(out_dir, "quest.rds"))
+saveRDS(subj_info, file.path(out_dir, "subj_info.rds"))
 ```

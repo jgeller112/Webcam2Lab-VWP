@@ -1,0 +1,3 @@
+"condition","trials_start","after_sampling_rate","after_correct_only","after_rt_outliers","after_oob","final","pct_retained"
+"HQC",3237,3125,3035,2958,2804,2671,82.5146740809391
+"LQC",2992,2991,2932,2849,2727,2727,91.1430481283422
