@@ -72,11 +72,21 @@ the saved analysis outputs.
 
 We provide `default.nix`, which defines the environment used for the
 analysis. Install the [Nix package manager](https://nixos.org/download/), then
-from the project folder run:
+from the project folder first build the environment:
+
+```bash
+nix-build
+```
+
+This downloads and builds every package in `default.nix` (R, the R packages,
+Quarto, TeX, and system tools), so the first run can take a while. Once it has
+finished, enter the environment with:
 
 ```bash
 nix-shell
 ```
+
+and run the steps below from inside that shell.
 
 (Alternatively, install the R packages listed in `create_env_dev.R`, plus
 [{webgazeR}](https://github.com/jgeller112/webgazeR) from GitHub.)

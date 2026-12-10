@@ -49,6 +49,11 @@ rix(
       package_name = "onsets",
       repo_url = "https://gitlab.com/jlverissimo/onsets",
       commit = "184858760cd63fb039c74492ad8f85bb0465e80a"
+    ),
+    list(
+      package_name = "webgazeR",
+      repo_url = "https://github.com/jgeller112/webgazeR",
+      commit = "6cc1678bc31461896d62e9493fc1d1b8d57ec108" # v0.10.6
     )
   ),
   tex_pkgs = c(
