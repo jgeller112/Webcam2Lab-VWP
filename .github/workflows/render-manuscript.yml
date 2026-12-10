@@ -1,0 +1,98 @@
+name: Render manuscript with Nix and Quarto
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Needed for the official Pages artifact deploy (no docs/ folder or branch
+# commit required).
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+        with:
+          logger: pretty
+          log-directives: nix_installer=trace
+          backtrace: full
+
+      # Public, read-only binary cache for the rstats-on-nix nixpkgs fork
+      # that default.nix pins to. Without this, every R package would be
+      # built from source instead of fetched pre-built.
+      - name: Use rstats-on-nix binary cache
+        uses: cachix/cachix-action@v15
+        with:
+          name: rstats-on-nix
+
+      # positron-bin (the Positron IDE binary) is only needed for local
+      # interactive development, not for headless rendering, and pulling it
+      # adds unnecessary time to CI. This edits the runner's copy only.
+      - name: Drop the Positron IDE binary from the Nix environment
+        run: sed -i '/positron-bin/d' default.nix
+
+      - name: Build the pinned Nix environment
+        run: nix-build --cores 2 --max-jobs 1
+
+      # _quarto.yml limits the project render to the Stage 2 manuscript and
+      # its formats (preprint-typst PDF, HTML, preprint-docx). The manuscript
+      # reads the analysis results already committed in Output/, so the
+      # analysis pipeline (Scripts/01-05) is not re-run here.
+      - name: Render manuscript
+        run: nix-shell default.nix --run "quarto render"
+
+      # Stage only the rendered output for Pages -- not the .qmd or the knitr
+      # cache. The HTML loads its figures from ../Output/Expt1/, so keep that
+      # layout: the manuscript lives in manuscript/ and the site root
+      # redirects to it.
+      - name: Stage site
+        run: |
+          set -euo pipefail
+          mkdir -p _site/manuscript _site/Output/Expt1
+          cp manuscript/web2lab-RR_stage2.html _site/manuscript/index.html
+          cp manuscript/web2lab-RR_stage2.pdf _site/manuscript/
+          cp manuscript/web2lab-RR_stage2.docx _site/manuscript/
+          cp -r manuscript/web2lab-RR_stage2_files _site/manuscript/
+          cp manuscript/trial.png _site/manuscript/
+          cp Output/Expt1/*.png _site/Output/Expt1/
+          cat > _site/index.html <<'EOF'
+          <!DOCTYPE html>
+          <meta charset="utf-8">
+          <meta http-equiv="refresh" content="0; url=manuscript/">
+          <link rel="canonical" href="manuscript/">
+          <a href="manuscript/">Go to the manuscript</a>
+          EOF
+          ls -lahR _site | head -50
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
