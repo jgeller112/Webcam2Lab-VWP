@@ -32,7 +32,7 @@ required_packages = c(
 library(rix)
 
 rix(
-  date = "2025-12-02",
+  date = "2026-12-07",
   r_pkgs = required_packages,
   system_pkgs = c(
     "quarto",
