@@ -150,6 +150,8 @@ gamm_results <- function(res) {
     pct_empty_50 = fmt_num(res$pct_empty_50),
     window_audio = fmt_num(res$window + 100, 0),
     window = fmt_num(res$window, 0),
+    # start of the last bin (bins are labelled by their start time)
+    last_bin = fmt_num(res$window[2] - res$bin_size, 0),
     n_std = as.integer(res$n_participants[["Standard"]]),
     n_hq = as.integer(res$n_participants[["HighQuality"]]),
     rho = fmt_num(res$rho_values[["unordered"]], 2),

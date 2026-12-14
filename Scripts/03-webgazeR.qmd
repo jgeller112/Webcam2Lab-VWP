@@ -513,8 +513,9 @@ vwp_plot <- ggplot(vwp_curves, aes(time_bin, mean, colour = object, fill = objec
   # full 0-100% range; gridlines every 25% (25% = chance with four images)
   scale_y_continuous(labels = scales::percent, limits = c(0, 1),
                      breaks = seq(0, 1, 0.25)) +
-  scale_x_continuous(breaks = seq(0, vwp_end, 200)) +
-  coord_cartesian(xlim = c(0, vwp_end)) +
+  # bins are labelled by start time; the last bin starts at vwp_end - vwp_bin
+  scale_x_continuous(breaks = seq(0, vwp_end - vwp_bin, 200)) +
+  coord_cartesian(xlim = c(0, vwp_end - vwp_bin)) +
   labs(x = "Time from word onset (ms)", y = "Proportion of looks") +
   theme_minimal(base_size = 12) +
   theme(legend.position = "top", panel.grid.minor = element_blank(),

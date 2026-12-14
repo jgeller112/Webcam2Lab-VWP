@@ -67,11 +67,6 @@ audio_silence <- 100
 window_audio <- c(100, 1200) # ms from the start of the audio clip
 window <- window_audio - audio_silence # ms from word onset: 0 to 1100
 
-# all time-course plots span the analysis window
-time_axis <- list(
-  scale_x_continuous(breaks = seq(window[1], window[2], 200)),
-  coord_cartesian(xlim = window)
-)
 
 make_gaze_sub <- function(bin) {
   gaze_aoi %>%
@@ -97,6 +92,15 @@ empty_share <- function(bin) {
 
 pct_empty_50 <- empty_share(50)
 bin_size <- if (pct_empty_50 > 0) 100 else 50
+
+# Time-course plots: each bin is labelled by its start time, so the last bin
+# (covering the end of the window) sits at window[2] - bin_size. Plots end
+# there rather than at window[2], where there are no data.
+plot_range <- c(window[1], window[2] - bin_size)
+time_axis <- list(
+  scale_x_continuous(breaks = seq(plot_range[1], plot_range[2], 200)),
+  coord_cartesian(xlim = plot_range)
+)
 
 tibble::tibble(
   `% empty cells at 50 ms` = pct_empty_50,
@@ -462,7 +466,7 @@ diff_panel <- function(ds, title) {
     geom_line(aes(y = upper_pw), linetype = "dashed", colour = "grey40") +
     geom_line(linewidth = 1, colour = "grey10") +
     time_axis +
-    coord_cartesian(xlim = window, ylim = y_rng) +
+    coord_cartesian(xlim = plot_range, ylim = y_rng) +
     labs(title = title, x = "Time from word onset (ms)",
          y = "High quality \u2212 Standard (log-odds)") +
     theme_minimal(base_size = 12) +
@@ -594,10 +598,10 @@ onset_hist <- function(type, cam, colour, xlab, xlim = NULL) {
 }
 
 panel_b <- onset_hist("simple onset", "Standard", cam_cols[["Standard"]],
-                      "Onset (ms from word onset)", window) +
+                      "Onset (ms from word onset)", plot_range) +
   ggtitle("Standard webcam")
 panel_c <- onset_hist("simple onset", "HighQuality", cam_cols[["HighQuality"]],
-                      "Onset (ms from word onset)", window) +
+                      "Onset (ms from word onset)", plot_range) +
   ggtitle("High-quality webcam")
 panel_d <- onset_hist("comparison of onsets", "HighQuality - Standard", "grey55",
                       "Onset difference (ms)") +

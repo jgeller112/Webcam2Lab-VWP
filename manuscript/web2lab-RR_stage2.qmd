@@ -432,6 +432,10 @@ pnorm(diff$statistic, lower.tail = FALSE)
 
 ## Results
 
+::: {.content-visible when-format="html"}
+*For reviewers:* the code behind each result can be expanded in the [Analysis Code](#analysis-code) section at the end of the manuscript.
+:::
+
 ```{r}
 #| label: setup-expt1-results
 #| include: false
@@ -476,7 +480,7 @@ Gaze data were analysed from `r gam$window_audio[1]` to `r gam$window_audio[2]` 
 
 ```{r}
 #| label: fig-vwp-curves
-#| fig-cap: !expr paste0("Proportion of looks to the target, cohort, and unrelated images from word onset to ", gam$window[2], " ms, by webcam condition. Proportions were computed per participant in ", gam$bin_size, "-ms bins (as in the GAMM analysis) and averaged across participants; shaded areas represent ±1 SE across participants.")
+#| fig-cap: !expr paste0("Proportion of looks to the target, cohort, and unrelated images from word onset to ", gam$window[2], " ms, by webcam condition. Proportions were computed per participant in ", gam$bin_size, "-ms bins (as in the GAMM analysis) and averaged across participants; shaded areas represent ±1 SE across participants. Each time point marks the start of a ", gam$bin_size, "-ms bin; the last point (", gam$last_bin, " ms) covers ", gam$last_bin, "–", gam$window[2], " ms.")
 #| eval: true
 #| echo: false
 #| cache: false
@@ -494,7 +498,7 @@ The curves predicted by the model are displayed in @fig-gamm A. In both conditio
 
 ```{r}
 #| label: fig-diff-sim
-#| fig-cap: !expr paste0("Difference between the predicted curves for the high- and standard-quality webcams (log-odds of a cohort-dominant bin) from the unordered-factor GAMM. The grey band is the simultaneous 95% CI (Bonferroni-corrected for ", gam$diff_sim$n_comparisons, " comparison); dashed lines show pointwise 95% CIs. The shaded region marks where the simultaneous CI excludes zero.")
+#| fig-cap: !expr paste0("Difference between the predicted curves for the high- and standard-quality webcams (log-odds of a cohort-dominant bin) from the unordered-factor GAMM. The grey band is the simultaneous 95% CI (Bonferroni-corrected for ", gam$diff_sim$n_comparisons, " comparison); dashed lines show pointwise 95% CIs. The shaded region marks where the simultaneous CI excludes zero. Each time point marks the start of a ", gam$bin_size, "-ms bin; the last point (", gam$last_bin, " ms) covers ", gam$last_bin, "–", gam$window[2], " ms.")
 #| eval: true
 #| echo: false
 #| cache: false
@@ -531,7 +535,7 @@ gamm_model_table(gres, "ordered")
 
 ```{r}
 #| label: fig-gamm
-#| fig-cap: !expr paste0("Results of the GAMM-based analysis of Experiment 1 (unordered model). The analysed window extended from word onset to ", gam$window[2], " ms after it (", gam$window_audio[1], "–", gam$window_audio[2], " ms after audio-clip onset). (A) Predicted proportions of cohort-dominant time bins (cohort vs. unrelated object) for each webcam condition. Shaded areas represent 95% CIs; crosses represent empirical proportions, averaged across participants. (B, C) Distributions of the estimated onset of the cohort effect for the standard-quality (B) and high-quality (C) webcam. (D) Distribution of the difference between the two onsets (high minus standard quality); the dotted line marks zero. Frequency counts (y-axis) are the number of simulations with onsets within each ", gam$bin_size, "-ms bin (the analysis bin size), out of 10,000 simulations. Dots and error bars represent medians and 95% HDIs.")
+#| fig-cap: !expr paste0("Results of the GAMM-based analysis of Experiment 1 (unordered model). The analysed window extended from word onset to ", gam$window[2], " ms after it (", gam$window_audio[1], "–", gam$window_audio[2], " ms after audio-clip onset). (A) Predicted proportions of cohort-dominant time bins (cohort vs. unrelated object) for each webcam condition. Shaded areas represent 95% CIs; crosses represent empirical proportions, averaged across participants. (B, C) Distributions of the estimated onset of the cohort effect for the standard-quality (B) and high-quality (C) webcam. (D) Distribution of the difference between the two onsets (high minus standard quality); the dotted line marks zero. Frequency counts (y-axis) are the number of simulations with onsets within each ", gam$bin_size, "-ms bin (the analysis bin size), out of 10,000 simulations. Dots and error bars represent medians and 95% HDIs. Each time point marks the start of a ", gam$bin_size, "-ms bin; the last point (", gam$last_bin, " ms) covers ", gam$last_bin, "–", gam$window[2], " ms.")
 #| eval: true
 #| echo: false
 #| cache: false
@@ -621,5 +625,82 @@ All data, code, and materials will be stored on OSF ([https://osf.io/cf6xr/](htt
 -   JG - Writing—original draft
 -   JV - Writing—review & editing
 -   JD - Writing—review & editing
+
+::: {.content-visible when-format="html"}
+
+# Analysis Code
+
+The code below produced every number, table, and figure in the Results. It is extracted from the analysis scripts in `Scripts/` each time the manuscript is rendered, so it always matches the reported results. The scripts run in order (01 to 05) via the {targets} pipeline; click a step to expand its code. Each script is also rendered with its output in `Scripts/` (e.g., `Scripts/05-analysis.html`).
+
+```{r}
+#| label: setup-analysis-code
+#| include: false
+#| eval: true
+#| cache: false
+# extract the R code from each pipeline script so it can be shown below
+scripts <- c("01-load-data", "02-filter", "03-webgazeR",
+             "04-demographics-exclusions", "05-analysis")
+# (knitr::purl() can't be called during a knitr render, so the ```{r}
+# chunks are pulled out directly)
+analysis_code <- vapply(scripts, function(s) {
+  x <- readLines(here::here("Scripts", paste0(s, ".qmd")), warn = FALSE)
+  open <- grep("^```\\{r", x)
+  close <- grep("^```\\s*$", x)
+  code <- unlist(lapply(open, function(i) {
+    j <- close[close > i][1]
+    c("## ----", x[seq_len(j - i - 1) + i], "")
+  }))
+  out <- file.path(tempdir(), paste0(s, ".R"))
+  writeLines(code, out)
+  out
+}, character(1))
+```
+
+```{r}
+#| label: code-01-load-data
+#| eval: false
+#| echo: true
+#| code-fold: true
+#| code-summary: "Step 1: Load the Gorilla exports (Scripts/01-load-data.qmd)"
+#| file: !expr analysis_code[["01-load-data"]]
+```
+
+```{r}
+#| label: code-02-filter
+#| eval: false
+#| echo: true
+#| code-fold: true
+#| code-summary: "Step 2: Calibration and exclusion filters (Scripts/02-filter.qmd)"
+#| file: !expr analysis_code[["02-filter"]]
+```
+
+```{r}
+#| label: code-03-webgazeR
+#| eval: false
+#| echo: true
+#| code-fold: true
+#| code-summary: "Step 3: Eye-tracking preprocessing (webgazeR) (Scripts/03-webgazeR.qmd)"
+#| file: !expr analysis_code[["03-webgazeR"]]
+```
+
+```{r}
+#| label: code-04-demographics-exclusions
+#| eval: false
+#| echo: true
+#| code-fold: true
+#| code-summary: "Step 4: Demographics and exclusions (Scripts/04-demographics-exclusions.qmd)"
+#| file: !expr analysis_code[["04-demographics-exclusions"]]
+```
+
+```{r}
+#| label: code-05-analysis
+#| eval: false
+#| echo: true
+#| code-fold: true
+#| code-summary: "Step 5: GAMMs, onsets, and attrition analysis (Scripts/05-analysis.qmd)"
+#| file: !expr analysis_code[["05-analysis"]]
+```
+
+:::
 
 {{< pagebreak >}}
