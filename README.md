@@ -83,10 +83,12 @@ Quarto, TeX, and system tools), so the first run can take a while. Once it has
 finished, enter the environment with:
 
 ```bash
-nix-shell
+nix-shell --pure
 ```
 
-and run the steps below from inside that shell.
+and run the steps below from inside that shell. Use `--pure` so that only the
+software defined in `default.nix` is available, not R packages or tools
+installed elsewhere on your machine.
 
 (Alternatively, install the R packages listed in `create_env_dev.R`, plus
 [{webgazeR}](https://github.com/jgeller112/webgazeR) from GitHub.)
@@ -95,10 +97,16 @@ and run the steps below from inside that shell.
 
 The whole workflow, from raw Gorilla exports to the rendered manuscript, is a
 [{targets}](https://docs.ropensci.org/targets/) pipeline defined in
-`_targets.R`. From R, in the project folder:
+`_targets.R`. Run it from the Nix shell, in the project folder:
 
-```r
-targets::tar_make()        # run the pipeline (only out-of-date steps re-run)
+```bash
+nix-shell --pure --run "Rscript -e 'targets::tar_make()'"
+```
+
+or, if you are already inside `nix-shell --pure`:
+
+```bash
+Rscript -e 'targets::tar_make()'   # only out-of-date steps re-run
 ```
 
 The pipeline runs these steps in order:
