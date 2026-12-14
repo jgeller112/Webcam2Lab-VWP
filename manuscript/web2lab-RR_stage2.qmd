@@ -262,7 +262,7 @@ Once the models are fit, we will extract predicted gaze curves for each conditio
 # load packages
 library(mgcv) # fit GAMMs (bam)
 library(itsadug) # start_event() for the AR(1) model; get_difference() for
-                 # difference curves with simultaneous CIs
+# difference curves with simultaneous CIs
 library(onsets) # onset latencies and onset differences
 library(marginaleffects) # predicted probabilities and differences (attrition)
 ```
@@ -277,23 +277,40 @@ options(contrasts = rep("contr.treatment", 2))
 dat$camera <- factor(dat$camera, levels = c("Standard", "HighQuality"))
 
 # AR(1) series start at each participant's first time bin
-dat$start_event <- start_event(dat, column = "time",
-                               event = "participant")$start.event
+dat$start_event <- start_event(
+  dat,
+  column = "time",
+  event = "participant"
+)$start.event
 
-gamm_formula <- cbind(cohort_looks, all_looks - cohort_looks) ~ 1 + camera +
+gamm_formula <- cbind(cohort_looks, all_looks - cohort_looks) ~ 1 +
+  camera +
   s(time, by = camera, k = 10) +
   s(participant, by = camera, bs = "re") +
   s(time, participant, by = camera, bs = "re")
 
 # fit once without AR to estimate rho (lag-1 residual autocorrelation)
-m0 <- bam(gamm_formula, family = binomial(), method = "fREML",
-          discrete = TRUE, data = dat, na.action = na.omit)
+m0 <- bam(
+  gamm_formula,
+  family = binomial(),
+  method = "fREML",
+  discrete = TRUE,
+  data = dat,
+  na.action = na.omit
+)
 rho <- acf(residuals(m0, type = "pearson"), plot = FALSE)$acf[2]
 
 # final model with AR(1) to handle within-series autocorrelation
-m1 <- bam(gamm_formula, family = binomial(), method = "fREML",
-          discrete = TRUE, data = dat, na.action = na.omit,
-          rho = rho, AR.start = dat$start_event)
+m1 <- bam(
+  gamm_formula,
+  family = binomial(),
+  method = "fREML",
+  discrete = TRUE,
+  data = dat,
+  na.action = na.omit,
+  rho = rho,
+  AR.start = dat$start_event
+)
 ```
 
 ```{r}
@@ -304,62 +321,64 @@ m1 <- bam(gamm_formula, family = binomial(), method = "fREML",
 dat$camera_ord <- factor(dat$camera, ordered = TRUE)
 
 gamm_formula_ord <- cbind(cohort_looks, all_looks - cohort_looks) ~ 1 +
-  camera_ord + s(time) + s(time, by = camera_ord) +
-  s(participant, bs = "re") + s(participant, by = camera_ord, bs = "re") +
+  camera_ord +
+  s(time) +
+  s(time, by = camera_ord) +
+  s(participant, bs = "re") +
+  s(participant, by = camera_ord, bs = "re") +
   s(participant, time, bs = "re") +
   s(participant, time, by = camera_ord, bs = "re")
 
-o0 <- bam(gamm_formula_ord, family = binomial(), method = "fREML",
-          discrete = TRUE, data = dat, na.action = na.omit)
+o0 <- bam(
+  gamm_formula_ord,
+  family = binomial(),
+  method = "fREML",
+  discrete = TRUE,
+  data = dat,
+  na.action = na.omit
+)
 rho_ord <- acf(residuals(o0, type = "pearson"), plot = FALSE)$acf[2]
 
-o1 <- bam(gamm_formula_ord, family = binomial(), method = "fREML",
-          discrete = TRUE, data = dat, na.action = na.omit,
-          rho = rho_ord, AR.start = dat$start_event)
+o1 <- bam(
+  gamm_formula_ord,
+  family = binomial(),
+  method = "fREML",
+  discrete = TRUE,
+  data = dat,
+  na.action = na.omit,
+  rho = rho_ord,
+  AR.start = dat$start_event
+)
 ```
 
 ```{r}
 #| eval: false
 #| lst-label: lst-onset
 #| lst-cap: Onsets with the {onsets} package (unordered model)
-# Divergence onset between webcams (reported): onset of the difference curve,
-# in both directions
-div_std_minus_hq <- get_onsets(model = m1, time_var = "time",
-                               by_var = "camera",
-                               difference_curve = TRUE,
-                               reverse = TRUE, # Standard - HighQuality
-                               n_samples = 10000, seed = 1)
-div_hq_minus_std <- get_onsets(model = m1, time_var = "time",
-                               by_var = "camera",
-                               difference_curve = TRUE,
-                               reverse = FALSE, # HighQuality - Standard
-                               n_samples = 10000, seed = 1)
-
-# Preregistered comparison: onset of each condition's curve and their
-# difference across paired simulations
-onsets_comp <- get_onsets(model = m1, time_var = "time",
-                          by_var = "camera",
-                          compare = TRUE,
-                          n_samples = 10000, seed = 1)
+# Onset of each condition's curve and their difference across paired
+# simulations
+onsets_comp <- get_onsets(
+  model = m1,
+  time_var = "time",
+  by_var = "camera",
+  compare = TRUE,
+  n_samples = 10000,
+  seed = 1
+)
 ```
 
 ```{r}
 #| eval: false
 #| lst-label: lst-onset-ordered
 #| lst-cap: Onsets with the {onsets} package (ordered model)
-div_std_minus_hq_ord <- get_onsets(model = o1, time_var = "time",
-                                   by_var = "camera_ord",
-                                   difference_curve = TRUE, reverse = TRUE,
-                                   n_samples = 10000, seed = 1)
-div_hq_minus_std_ord <- get_onsets(model = o1, time_var = "time",
-                                   by_var = "camera_ord",
-                                   difference_curve = TRUE, reverse = FALSE,
-                                   n_samples = 10000, seed = 1)
-
-onsets_comp_ord <- get_onsets(model = o1, time_var = "time",
-                              by_var = "camera_ord",
-                              compare = TRUE,
-                              n_samples = 10000, seed = 1)
+onsets_comp_ord <- get_onsets(
+  model = o1,
+  time_var = "time",
+  by_var = "camera_ord",
+  compare = TRUE,
+  n_samples = 10000,
+  seed = 1
+)
 ```
 
 ```{r}
@@ -371,12 +390,14 @@ n_comparisons <- 1
 alpha_bonf <- 0.05 / n_comparisons
 
 set.seed(1)
-diff_sim <- get_difference(o1,
+diff_sim <- get_difference(
+  o1,
   comp = list(camera_ord = c("HighQuality", "Standard")),
   cond = list(time = seq(0, 1000, length.out = 200)),
-  rm.ranef = TRUE,                     # exclude participant random effects
-  sim.ci = TRUE,                       # simultaneous CIs
-  f = qnorm(1 - alpha_bonf / 2))       # CI level (Bonferroni-corrected)
+  rm.ranef = TRUE, # exclude participant random effects
+  sim.ci = TRUE, # simultaneous CIs
+  f = qnorm(1 - alpha_bonf / 2)
+) # CI level (Bonferroni-corrected)
 
 # time windows where the simultaneous CI excludes zero
 sig <- with(diff_sim, difference - sim.CI > 0 | difference + sim.CI < 0)
@@ -393,8 +414,11 @@ To examine whether webcam type affects calibration failure and thus removal from
 #| lst-cap: Logistic model to examine the effect of webcams on calibration
 #| eval: false
 # calibration: 1 = passed, 0 = failed; standard-quality webcam = reference
-attrition_glm <- glm(calibration ~ camera, data = calib,
-                     family = binomial(link = "logit"))
+attrition_glm <- glm(
+  calibration ~ camera,
+  data = calib,
+  family = binomial(link = "logit")
+)
 
 # predicted probability of passing calibration per webcam (90% CIs)
 avg_predictions(attrition_glm, by = "camera", conf_level = 0.90)
@@ -460,22 +484,26 @@ Gaze data were analysed from `r gam$window_audio[1]` to `r gam$window_audio[2]` 
 knitr::include_graphics(here::here("Output", "Expt1", "vwp_curves.png"))
 ```
 
-*Overall proportions.* The GAMM's parametric terms showed that, with the standard-quality webcam, time bins were more often dominated by looks to the cohort than by looks to the unrelated object (`r gam$intercept`) (camera was treatment-coded with the standard-quality webcam as the reference level, so the intercept reflects the standard-quality condition and the camera coefficient reflects the difference between the high- and standard-quality webcams). Contrary to H1a, cohort-dominant bins were less frequent with the high-quality webcam than with the standard-quality webcam (`r gam$camera`). Because H1a predicted a difference in the opposite direction, the one-tailed test of H1a was not significant (`r gam$camera_p_one`). The ordered-factor model yielded the same estimate (`r gam$camera_ord`). Note that these estimates summarise differences in cohort competition over the full analysis window on the modelled log-odds scale.
+*Overall proportions.* The GAMM's parametric terms showed that, with the standard-quality webcam, time bins were more often dominated by looks to the cohort than by looks to the unrelated object, `r gam$intercept` (camera was treatment-coded with the standard-quality webcam as the reference level, so the intercept reflects the standard-quality condition and the camera coefficient reflects the difference between the high- and standard-quality webcams). Contrary to H1a, cohort-dominant bins were less frequent with the high-quality webcam than with the standard-quality webcam, `r gam$camera`. Because H1a predicted a difference in the opposite direction, the one-tailed test of H1a was not significant, `r gam$camera_p_one`. The ordered-factor model yielded the same estimate, `r gam$camera_ord`. Note that these estimates summarise differences in cohort competition over the full analysis window on the modelled log-odds scale.
 
-*Timecourse of cohort competition.* @tbl-gamm-unordered and @tbl-gamm-ordered summarise the parametric and smooth terms of the unordered- and ordered-factor models. The time smooths for both the standard-quality (`r gam$smooth_std$stat`) and the high-quality webcam (`r gam$smooth_hq$stat`) were significant, indicating that the preference for the cohort over the unrelated object changed over time in both conditions (with their effective degrees of freedom indicating departures from linearity).
+*Timecourse of cohort competition.* @tbl-gamm-unordered and @tbl-gamm-ordered summarise the parametric and smooth terms of the unordered- and ordered-factor models. The time smooths were significant for both the standard-quality webcam, `r gam$smooth_std$stat`, and the high-quality webcam, `r gam$smooth_hq$stat`, indicating that the preference for the cohort over the unrelated object changed over time in both conditions (with their effective degrees of freedom indicating departures from linearity).
 
 The curves predicted by the model are displayed in @fig-gamm A. In both conditions, the proportion of cohort-dominant bins was close to 50% shortly after word onset, rose to a peak, and then declined. The curve for the standard-quality webcam rose earlier and peaked at about `r gam$peak_std$pct`% (around `r gam$peak_std$time` ms), whereas the curve for the high-quality webcam peaked at about `r gam$peak_hq$pct`% (around `r gam$peak_hq$time` ms). In the ordered-factor model (@tbl-gamm-ordered), the high-quality terms directly estimate the difference from the standard webcam. `r gam$diff_smooth_ord_sentence`
 
-@fig-diff-sim shows the difference between the two webcams' predicted curves (high- minus standard-quality) from the unordered-factor model, with simultaneous 95% confidence intervals [@krause2024] computed with `get_difference()` from {itsadug} [@itsadug], Bonferroni-corrected for `r gam$diff_sim$n_comparisons` difference smooth ($\alpha$ = `r gam$diff_sim$alpha`; critical value = `r gam$diff_sim$crit`). Because this curve includes both the overall (parametric) difference between webcams and the difference smooth, it can reveal reliable differences even when the difference smooth alone is not significant. The simultaneous interval excluded zero `r gam$diff_sim$windows`, indicating `r gam$diff_sim$direction` during that period. The ordered-factor model gave a similar result: its simultaneous interval excluded zero `r gam$diff_sim_ord$windows` (critical value = `r gam$diff_sim_ord$crit`).
+@fig-diff-sim shows the difference between the two webcams' predicted curves (high- minus standard-quality) from the unordered-factor model, with simultaneous 95% confidence intervals [@krause2024] computed with `get_difference()` from {itsadug} [@itsadug], Bonferroni-corrected for `r gam$diff_sim$n_comparisons` difference smooth ($\alpha$ = `r gam$diff_sim$alpha`; critical value = `r gam$diff_sim$crit`). Because this curve includes both the overall (parametric) difference between webcams and the difference smooth, it can reveal reliable differences even when the difference smooth alone is not significant. The simultaneous interval excluded zero `r gam$diff_sim$windows`, indicating `r gam$diff_sim$direction` during that period. The ordered-factor model gave a similar result: its simultaneous interval excluded zero `r gam$diff_sim_ord$windows` (critical value = `r gam$diff_sim_ord$crit`). Thus, although the webcams did not reliably differ in cohort competition averaged over the analysis window, competition differed between them in part of the window, and in the direction opposite to H1a.
 
 ```{r}
 #| label: fig-diff-sim
-#| fig-cap: !expr paste0("Difference between the predicted curves for the high- and standard-quality webcams (log-odds of a cohort-dominant bin) from the unordered-factor GAMM. The grey band is the simultaneous 95% CI (Bonferroni-corrected for ", gam$diff_sim$n_comparisons, " comparison); dashed lines show pointwise 95% CIs. The shaded region marks where the simultaneous CI excludes zero. The dot and bar below the curve show the median divergence onset (standard minus high quality) and its 95% HDI across 10,000 simulations.")
+#| fig-cap: !expr paste0("Difference between the predicted curves for the high- and standard-quality webcams (log-odds of a cohort-dominant bin) from the unordered-factor GAMM. The grey band is the simultaneous 95% CI (Bonferroni-corrected for ", gam$diff_sim$n_comparisons, " comparison); dashed lines show pointwise 95% CIs. The shaded region marks where the simultaneous CI excludes zero.")
 #| eval: true
 #| echo: false
 #| cache: false
 #| out-width: 80%
-knitr::include_graphics(here::here("Output", "Expt1", "diff_curve_simultaneous.png"))
+knitr::include_graphics(here::here(
+  "Output",
+  "Expt1",
+  "diff_curve_simultaneous.png"
+))
 ```
 
 ```{r}
@@ -499,15 +527,11 @@ gamm_model_table(gres, "ordered")
 
 ### Onset Effects (H1b)
 
-*Temporal onsets.* The temporal onset of interest was defined as the earliest point at which the GAMM-predicted curves for the two webcam conditions diverged. To estimate difference-curve onsets, we simulated difference curves directly from the fitted model (on the modelled log-odds scale; 10,000 simulations). Onsets were then obtained from each simulated difference curve as the first time point at which the difference between conditions was reliably greater than its predicted value at word onset. Because the direction of a divergence could not be assumed, both directions were examined. This departs from the Stage 1 plan, which compared the onsets of the two conditions' curves; that preregistered comparison is reported below.
-
-For the standard- minus high-quality contrast (@fig-diff-sim), the curves were estimated to diverge at `r gam$div_std_minus_hq$text`, with more cohort-dominant bins for the standard-quality webcam (no onset was detected in `r gam$div_std_minus_hq$undetected`% of simulations). The ordered-factor model gave a similar estimate (`r gam$div_std_minus_hq_ord$text`; `r gam$div_std_minus_hq_ord$undetected`% undetected). In the direction predicted by H1b (high- minus standard-quality), onsets were detected only late in the window (`r gam$div_hq_minus_std$text`) and not at all in `r gam$div_hq_minus_std$undetected`% of simulations (ordered model: `r gam$div_hq_minus_std_ord$text`; `r gam$div_hq_minus_std_ord$undetected`% undetected), reflecting the late crossover of the two curves rather than an earlier divergence for the high-quality webcam. H1b was therefore not supported.
-
-*Preregistered onset comparison.* Following the Stage 1 plan, we also estimated the onset of each condition's curve (the first time point at which it was reliably greater than its predicted value at word onset) and compared them by subtracting paired onset times across simulation draws. The onset was `r gam$onset_std` for the standard-quality webcam (@fig-gamm B) and `r gam$onset_hq` for the high-quality webcam (@fig-gamm C). `r gam$onset_diff_sentence`
+*Onset comparison.* Following the Stage 1 plan, we also estimated the onset of each condition's curve (the first time point at which it was reliably greater than its predicted value at word onset) and compared them by subtracting paired onset times across simulation draws. The onset was `r gam$onset_std` for the standard-quality webcam (@fig-gamm B) and `r gam$onset_hq` for the high-quality webcam (@fig-gamm C). `r gam$onset_diff_sentence`
 
 ```{r}
 #| label: fig-gamm
-#| fig-cap: !expr paste0("Results of the GAMM-based analysis of Experiment 1 (unordered model). The analysed window extended from word onset to ", gam$window[2], " ms after it (", gam$window_audio[1], "–", gam$window_audio[2], " ms after audio-clip onset). (A) Predicted proportions of cohort-dominant time bins (cohort vs. unrelated object) for each webcam condition. Shaded areas represent 95% CIs; crosses represent empirical proportions, averaged across participants. (B, C) Distributions of the estimated onset of the cohort effect for the standard-quality (B) and high-quality (C) webcam. (D) Distribution of the difference between the two onsets (high minus standard quality); the dotted line marks zero. Divergence onsets are shown in @fig-diff-sim. Frequency counts (y-axis) are the number of simulations with onsets within each ", gam$bin_size, "-ms bin (the analysis bin size), out of 10,000 simulations. Dots and error bars represent medians and 95% HDIs.")
+#| fig-cap: !expr paste0("Results of the GAMM-based analysis of Experiment 1 (unordered model). The analysed window extended from word onset to ", gam$window[2], " ms after it (", gam$window_audio[1], "–", gam$window_audio[2], " ms after audio-clip onset). (A) Predicted proportions of cohort-dominant time bins (cohort vs. unrelated object) for each webcam condition. Shaded areas represent 95% CIs; crosses represent empirical proportions, averaged across participants. (B, C) Distributions of the estimated onset of the cohort effect for the standard-quality (B) and high-quality (C) webcam. (D) Distribution of the difference between the two onsets (high minus standard quality); the dotted line marks zero. Frequency counts (y-axis) are the number of simulations with onsets within each ", gam$bin_size, "-ms bin (the analysis bin size), out of 10,000 simulations. Dots and error bars represent medians and 95% HDIs.")
 #| eval: true
 #| echo: false
 #| cache: false
@@ -515,27 +539,26 @@ For the standard- minus high-quality contrast (@fig-diff-sim), the curves were e
 knitr::include_graphics(here::here("Output", "Expt1", "gamm_figure.png"))
 ```
 
+
 ### Attrition (Calibration Failure) (H1c)
 
 Of the `r att$n_total` participants who began the study, `r att$failed_total` (`r att$pct_failed_total`%) failed calibration: `r att$high$failed` of `r att$high$n` (`r att$high$pct_failed`%) in the high-quality webcam condition and `r att$standard$failed` of `r att$standard$n` (`r att$standard$pct_failed`%) in the standard-quality webcam condition. Because H1c was directional, it was tested one-tailed ($\alpha$ = `r att$alpha`), with `r att$ci_level`% confidence intervals. The model-estimated probability of passing calibration was `r att$high$pass$est`%, `r att$high$pass$ci`, with the high-quality webcam and `r att$standard$pass$est`%, `r att$standard$pass$ci`, with the standard-quality webcam. Participants using the high-quality webcam were `r att$diff` percentage points more likely to pass calibration, `r att$diff_ci`, `r att$z`, `r att$p`, supporting H1c.
 
 ## Discussion
 
-Experiment 1 tested whether a higher-quality external webcam improves three aspects of webcam-based eye-tracking in a single-word VWP: the strength of cohort competition (H1a), the timing of its onset (H1b), and attrition due to calibration failure (H1c). Only the attrition hypothesis was supported. The high-quality webcam did not increase cohort competition, and although the onset of competition differed reliably between webcams, it did so in the direction opposite to the one we predicted: competition emerged later, not earlier, with the high-quality webcam.
+Experiment 1 tested whether a higher-quality external webcam improves three aspects of webcam-based eye-tracking in a single-word VWP: the strength of cohort competition (H1a), the timing of its onset (H1b), and attrition due to calibration failure (H1c). Only the attrition hypothesis was supported. The high-quality webcam did not increase cohort competition (if anything, competition was stronger with the standard-quality webcam in part of the timecourse), and although the onset of competition differed reliably between webcams, it did so in the direction opposite to the one we predicted: competition emerged later, not earlier, with the high-quality webcam.
 
 *Attrition.* The clearest benefit of the high-quality webcam was practical. Fewer participants failed calibration with the high-quality webcam (`r att$high$pct_failed`%) than with the standard-quality webcam (`r att$standard$pct_failed`%), a difference of `r att$diff` percentage points, `r att$diff_ci`. This is consistent with earlier reports linking webcam quality to calibration success [@slim2023; @gellerLanguageBordersStepbystep2025f], and it matters for study planning: a lower failure rate means fewer participants need to be recruited to reach a target sample. The interval around this difference is wide, however, and its lower bound is close to zero, so the size of the benefit is not precisely estimated.
 
-*Amount of competition.* Once participants had passed calibration, the high-quality webcam did not yield a larger cohort effect. Over the analysis window, cohort-dominant bins were, if anything, slightly less frequent with the high-quality webcam (`r gam$camera`), and the two conditions reached similar peak levels (about `r gam$peak_hq$pct`% vs. `r gam$peak_std$pct`%). Thus, both webcams captured cohort competition of comparable overall magnitude, and we found no evidence that a better camera makes this effect easier to detect.
+*Amount of competition.* Once participants had passed calibration, the high-quality webcam did not yield a larger cohort effect. Over the analysis window, cohort-dominant bins were, if anything, slightly less frequent with the high-quality webcam, `r gam$camera`, and the two conditions reached similar peak levels (about `r gam$peak_hq$pct`% vs. `r gam$peak_std$pct`%). The timecourse analyses, however, showed that competition was not equivalent across the window. The difference curve between the webcams' predicted trajectories, with simultaneous confidence intervals, excluded zero `r gam$diff_sim$windows`, where cohort-dominant bins were more frequent with the standard-quality webcam, and in the ordered-factor model the difference smooth indicated that the shape of the timecourse differed between webcams, `r gam$diff_smooth_ord`. Thus, both webcams captured cohort competition, but the standard-quality webcam captured more of it in the middle of the window, and we found no evidence that a better camera makes this effect easier to detect.
 
-*Timing of competition.* Following the Stage 1 plan, we compared the onset of the cohort effect in each condition by subtracting paired onset times across 10,000 simulations, and we took a 95% HDI of the difference that excludes zero as evidence of a reliable difference. By this criterion, onsets differed between webcams: the cohort effect emerged at `r gam$onset_std` with the standard-quality webcam and at `r gam$onset_hq` with the high-quality webcam, a difference of `r gam$onset_diff$text` (ordered model: `r gam$onset_diff_ord$text`). Because H1b predicted later onsets for the standard-quality webcam, this reliable difference runs counter to the hypothesis, and H1b was not supported. Two further analyses pointed the same way. The difference curve between the webcams' predicted trajectories, with simultaneous confidence intervals, excluded zero `r gam$diff_sim$windows`, where cohort-dominant bins were more frequent with the standard-quality webcam, and in the ordered-factor model the difference smooth indicated that the shape of the timecourse differed between webcams (`r gam$diff_smooth_ord`).
+*Timing of competition.* Following the Stage 1 plan, we compared the onset of the cohort effect in each condition by subtracting paired onset times across 10,000 simulations, and we took a 95% HDI of the difference that excludes zero as evidence of a reliable difference. By this criterion, onsets differed between webcams: the cohort effect emerged at `r gam$onset_std` with the standard-quality webcam and at `r gam$onset_hq` with the high-quality webcam, a difference of `r gam$onset_diff$text` (ordered model: `r gam$onset_diff_ord$text`). Because H1b predicted later onsets for the standard-quality webcam, this reliable difference runs counter to the hypothesis, and H1b was not supported.
 
-These findings should be interpreted with caution. Although the HDI of the onset difference excluded zero, its lower bound lay close to zero and the interval spanned several hundred milliseconds, so the data are compatible with anything from a negligible delay to a substantial one. The onset estimate for the standard-quality webcam was itself imprecise. In addition, several timing analyses were reported (the preregistered onset comparison, the exploratory divergence-onset analysis, and the difference curve), and the HDI-based comparisons were not corrected for multiplicity. We therefore regard the later onset with the high-quality webcam as a reliable but imprecisely estimated effect that warrants replication.
-
-The dissociation between the overall and timing results is not contradictory. The parametric camera term summarises cohort competition averaged over the entire window, whereas onset analyses ask when each condition's curve first departs from its own starting level. If the two webcams capture a similar amount of competition but one captures it later, an early advantage for the standard-quality webcam and the later convergence of the two curves will largely cancel out when averaged, leaving a small and non-significant overall difference despite a reliable difference in timing. This pattern illustrates why time-course analyses can reveal differences that window-averaged measures miss.
+The non-significant overall difference and the reliable differences in the timecourse are not contradictory. The parametric camera term summarises cohort competition averaged over the entire window, whereas the difference curve asks where in the window the two curves differ, and onset analyses ask when each condition's curve first departs from its own starting level. Because the standard-quality webcam's curve rose earlier and the two curves later converged, its advantage in the middle of the window was diluted when averaged over the whole window, leaving a small and non-significant overall difference. This pattern illustrates why time-course analyses can reveal differences that window-averaged measures miss.
 
 *Why did the high-quality webcam not perform better?* The Stage 1 predictions rested on the high-quality webcam's nominal specifications, including a 60 Hz frame rate. The effective sampling rate of the gaze data, however, was lower with the high-quality webcam (`r sr_hq` Hz on average) than with the standard-quality webcam (`r sr_std` Hz). Because both conditions used identical computers and monitors, this difference cannot be attributed to the testing hardware. In webcam eye-tracking, the sampling rate reflects how quickly WebGazer.js can process incoming frames rather than the camera's frame rate, and the Brio's higher-resolution video stream may have slowed this processing. The high-quality webcam also had a wider field of view (90° vs. about 55° for the C270), so at the same viewing distance the participant's face and eyes occupied fewer pixels, which may have made gaze estimates noisier. Under the logic of H1b, noisier gaze data flatten the cohort curve and delay the point at which it reliably departs from baseline; on this account, our results do not contradict the reasoning behind H1b so much as suggest that, with WebGazer, the nominally better camera may have produced the noisier signal. We caution against attributing the earlier onsets with the standard-quality webcam to its higher sampling rate alone: its effective rate exceeded the camera's 30 Hz frame rate, implying that some samples were repeated predictions from the same frame rather than new information. Because the webcams differed in resolution, field of view, and frame rate at once, the present design cannot separate these explanations.
 
-*Implications and limitations.* For researchers using webcam eye-tracking, these results suggest that a more expensive webcam is not necessarily a better one: a camera's specifications are a poor guide to its performance with WebGazer. The standard-quality webcam, an inexpensive external camera designed to resemble a typical built-in laptop webcam, captured cohort competition of similar magnitude to the high-quality webcam, and earlier. Its main cost was higher attrition, which in practice is modest: at the calibration pass rates observed here, a study needing 50 usable participants would have to recruit about `r ceiling(50 / (as.numeric(att$standard$pass$est) / 100))` participants with the standard-quality webcam versus about `r ceiling(50 / (as.numeric(att$high$pass$est) / 100))` with the high-quality webcam. For laboratory studies, a standard external webcam therefore appears adequate, and slightly larger recruitment targets can offset its higher calibration failure rate. Which webcam to choose may therefore depend on the research question. When the timing of competition is not of interest, and the question is only whether competition occurs or how strong it is overall, the high-quality webcam may be the better choice: it did not reliably differ from the standard-quality webcam in the overall amount of cohort competition (`r gam$camera`), and it lost fewer participants at calibration. Because this difference was numerically in favour of the standard-quality webcam, however, the high-quality webcam's advantage lies in retention rather than in a larger effect. When the timing of competition is of interest, the standard-quality webcam yielded earlier onsets in the present study. These findings also suggest that the inexpensive webcams typical of participants' own setups need not limit online studies, although this remains to be tested directly, because remote testing adds variability in lighting, positioning, and hardware that our laboratory setting held constant. Settings such as resolution and field of view may matter as much as nominal quality. We recommend that researchers report the effective sampling rate of their gaze data, not only the camera's specifications. The present study compared one pair of webcams in a single, controlled laboratory setting, which limits how far the results generalise to other cameras and to remote testing. Experiment 2 holds the webcam constant and manipulates head stabilization, allowing us to test whether reducing participant movement, rather than changing hardware, improves data quality.
+*Implications and limitations.* For researchers using webcam eye-tracking, these results suggest that a more expensive webcam is not necessarily a better one: a camera's specifications are a poor guide to its performance with WebGazer. The standard-quality webcam, an inexpensive external camera designed to resemble a typical built-in laptop webcam, captured cohort competition at least as strong as the high-quality webcam did, and earlier. Its main cost was higher attrition, which in practice is modest: at the calibration pass rates observed here, a study needing 50 usable participants would have to recruit about `r ceiling(50 / (as.numeric(att$standard$pass$est) / 100))` participants with the standard-quality webcam versus about `r ceiling(50 / (as.numeric(att$high$pass$est) / 100))` with the high-quality webcam. For laboratory studies, a standard external webcam therefore appears adequate, and slightly larger recruitment targets can offset its higher calibration failure rate. Which webcam to choose may therefore depend on the research question. When the question is only whether competition occurs, and its timecourse is not of interest, the high-quality webcam may be a reasonable choice: it detected cohort competition, did not reliably differ from the standard-quality webcam in competition averaged over the window, `r gam$camera`, and lost fewer participants at calibration. Its advantage, however, lies in retention rather than in a larger effect, because competition was numerically weaker with the high-quality webcam overall and reliably weaker in the middle of the window. When the timecourse of competition is of interest, the standard-quality webcam yielded earlier onsets and stronger competition in the middle of the window in the present study. These findings also suggest that the inexpensive webcams typical of participants' own setups need not limit online studies, although this remains to be tested directly, because remote testing adds variability in lighting, positioning, and hardware that our laboratory setting held constant. Settings such as resolution and field of view may matter as much as nominal quality. We recommend that researchers report the effective sampling rate of their gaze data, not only the camera's specifications. The present study compared one pair of webcams in a single, controlled laboratory setting, which limits how far the results generalise to other cameras and to remote testing. Experiment 2 holds the webcam constant and manipulates head stabilization, allowing us to test whether reducing participant movement, rather than changing hardware, improves data quality.
 
 # Experiment 2: Head Stabilization (Chin Rest) vs. No Head Stabilization (No Chin Rest)
 

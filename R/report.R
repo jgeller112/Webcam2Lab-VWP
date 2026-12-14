@@ -78,14 +78,14 @@ attrition_results <- function(res) {
   )
 }
 
-# "*b* = -0.09; *z* = -1.99; *p* = .047" for one parametric term
+# APA: "*b* = -0.09, *z* = -1.99, *p* = .047" for one parametric term
 fmt_b <- function(est, z, p) {
-  sprintf("*b* = %s; *z* = %s; %s", fmt_num(est, 2), fmt_num(z, 2), fmt_p(p))
+  sprintf("*b* = %s, *z* = %s, %s", fmt_num(est, 2), fmt_num(z, 2), fmt_p(p))
 }
 
-# "χ^2^(3.28) = 6.84; *p* = .093" for one smooth term (edf in parentheses)
+# APA: "χ^2^(3.28) = 6.84, *p* = .093" for one smooth term (edf in parentheses)
 fmt_chi <- function(edf, chi, p) {
-  sprintf("$\\chi^2$(%s) = %s; %s", fmt_num(edf, 2), fmt_num(chi, 2), fmt_p(p))
+  sprintf("$\\chi^2$(%s) = %s, %s", fmt_num(edf, 2), fmt_num(chi, 2), fmt_p(p))
 }
 
 # APA: unit after the point estimate, labelled interval without units,
@@ -165,13 +165,13 @@ gamm_results <- function(res) {
     smooth_hq = smooth("Time smooth: high-quality webcam"),
     diff_smooth_ord = fmt_chi(diff_ord$edf, diff_ord$Chi.sq, diff_ord$`p-value`),
     diff_smooth_ord_sentence = if (diff_ord$`p-value` < .05) {
-      paste0("The difference smooth for the high-quality webcam was statistically significant (",
+      paste0("The difference smooth for the high-quality webcam was statistically significant, ",
              fmt_chi(diff_ord$edf, diff_ord$Chi.sq, diff_ord$`p-value`),
-             "), indicating that the shape of the timecourse differed between webcams.")
+             ", indicating that the shape of the timecourse differed between webcams.")
     } else {
-      paste0("The difference smooth for the high-quality webcam was not statistically significant (",
+      paste0("The difference smooth for the high-quality webcam was not statistically significant, ",
              fmt_chi(diff_ord$edf, diff_ord$Chi.sq, diff_ord$`p-value`),
-             "), providing no evidence that the shape of the timecourse differed between webcams.")
+             ", providing no evidence that the shape of the timecourse differed between webcams.")
     },
     peak_std = peak("Standard"),
     peak_hq = peak("HighQuality"),
@@ -179,7 +179,7 @@ gamm_results <- function(res) {
     # ordered model as a check)
     diff_sim = diff_sim_results(res$diff_simultaneous),
     diff_sim_ord = diff_sim_results(res$diff_simultaneous_ordered),
-    # divergence onsets (reported H1b)
+    # divergence onsets (exploratory; not reported in the manuscript)
     div_std_minus_hq = onset(div[["Unordered TRUE"]], "difference curve onset"),
     div_std_minus_hq_ord = onset(div[["Ordered TRUE"]], "difference curve onset"),
     div_hq_minus_std = onset(div[["Unordered FALSE"]], "difference curve onset"),

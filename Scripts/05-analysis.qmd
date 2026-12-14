@@ -303,10 +303,8 @@ dplyr::bind_rows(Ordered = ds_ord$sig_windows, Unordered = ds_unord$sig_windows,
 
 ### Preregistered onset comparison (H1b; @lst-onset, @lst-onset-ordered)
 
-This is the onset analysis as written in the Stage 1 report: each webcam's
-own onset, then the difference between them. The onset reported for H1b is
-the **divergence onset** in the next section; this comparison is kept so
-both can be reported.
+This is the onset analysis as written in the Stage 1 report, and the one
+reported for H1b: each webcam's own onset, then the difference between them.
 
 `get_onsets()` simulates 10,000 curves from each model; the onset in each
 simulation is the earliest time the predicted log-odds is reliably above
@@ -388,11 +386,10 @@ ggsave(file.path(out_dir, "gamm_onsets.png"), onset_plot,
        width = 7, height = 4, dpi = 300, bg = "white")
 ```
 
-### Divergence onset (H1b, reported)
+### Divergence onset (exploratory, not reported)
 
-**This is the onset reported for H1b.** It departs from the Stage 1 plan,
-which compared each webcam's own onset (previous section); the deviation
-should be noted in the Stage 2 report.
+Not reported in the manuscript, which reports only the preregistered onset
+comparison (previous section). Kept here as an exploratory check.
 
 `get_onsets()` with `difference_curve = TRUE` takes the difference between
 the two webcams' predicted curves (log-odds) and finds the earliest time it
@@ -451,13 +448,10 @@ Figure of the ordered model's difference curve with simultaneous CIs.
 #| fig-height: 4
 
 # Unordered model: difference curve (High quality - Standard) with
-# simultaneous CI, plus the divergence onset (Standard - High quality: the
-# direction the curves actually diverge in) as median + 95% HDI below it
+# simultaneous CI (H1a)
 y_rng <- range(c(ds_unord$curve$lower_sim, ds_unord$curve$upper_sim))
-div_y <- y_rng[1] - 0.08 * diff(y_rng)
 
-diff_panel <- function(ds, onset_key, title) {
-  div <- diffcurve_onsets[[onset_key]]$summaries
+diff_panel <- function(ds, title) {
   ggplot(ds$curve, aes(time, fit)) +
     geom_rect(data = ds$sig_windows,
               aes(xmin = start, xmax = end, ymin = -Inf, ymax = Inf),
@@ -467,13 +461,8 @@ diff_panel <- function(ds, onset_key, title) {
     geom_line(aes(y = lower_pw), linetype = "dashed", colour = "grey40") +
     geom_line(aes(y = upper_pw), linetype = "dashed", colour = "grey40") +
     geom_line(linewidth = 1, colour = "grey10") +
-    geom_errorbarh(data = div,
-                   aes(xmin = time_HDI_lower95, xmax = time_HDI_upper95, y = div_y),
-                   height = 0, linewidth = 1, inherit.aes = FALSE) +
-    geom_point(data = div, aes(x = time_median, y = div_y),
-               size = 2.5, inherit.aes = FALSE) +
     time_axis +
-    coord_cartesian(xlim = window, ylim = c(div_y, y_rng[2])) +
+    coord_cartesian(xlim = window, ylim = y_rng) +
     labs(title = title, x = "Time from word onset (ms)",
          y = "High quality \u2212 Standard (log-odds)") +
     theme_minimal(base_size = 12) +
@@ -481,7 +470,7 @@ diff_panel <- function(ds, onset_key, title) {
           plot.title = element_text(size = 12))
 }
 
-diff_sim_plot <- diff_panel(ds_unord, "Unordered TRUE", NULL)
+diff_sim_plot <- diff_panel(ds_unord, NULL)
 
 diff_sim_plot
 
@@ -640,7 +629,7 @@ saveRDS(
     window = window,
     unordered = list(model = m1, rho = rho, onsets = onsets_comp),
     ordered = list(model = o1, rho = rho_ord, onsets = onsets_comp_ord),
-    divergence = diffcurve_onsets, # reported H1b onset (both models, both directions)
+    divergence = diffcurve_onsets, # exploratory, not reported (both models, both directions)
     divergence_table = divergence_table,
     smooth_table = smooth_table,
     diff_simultaneous = list(
