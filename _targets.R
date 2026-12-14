@@ -131,9 +131,7 @@ list(
   tar_target(manuscript_qmd, "manuscript/web2lab-RR_stage2.qmd", format = "file"),
   tar_target(
     manuscript,
-    render_manuscript(manuscript_qmd, eyetracking, demographics, analysis, table_functions, report_functions,
-                      # the manuscript's HTML shows the scripts' code, so re-render when they change
-                      script_load, script_filter, script_webgazer, script_demographics, script_analysis),
+    render_manuscript(manuscript_qmd, eyetracking, demographics, analysis, table_functions, report_functions),
     format = "file"
   )
 )
