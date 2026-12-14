@@ -23,9 +23,10 @@ fmt_p <- function(p) {
   }
 }
 
-# Number with fixed decimals
+# Number with fixed decimals; APA: comma separator for 1,000 or more and a
+# true minus sign
 fmt_num <- function(x, digits = 1) {
-  sub("^-", "\u2212", formatC(x, format = "f", digits = digits)) # true minus sign
+  sub("^-", "\u2212", formatC(x, format = "f", digits = digits, big.mark = ","))
 }
 
 # "90% CI [lo, hi]"
@@ -87,9 +88,10 @@ fmt_chi <- function(edf, chi, p) {
   sprintf("$\\chi^2$(%s) = %s; %s", fmt_num(edf, 2), fmt_num(chi, 2), fmt_p(p))
 }
 
-# "227 [36, 437] ms"
+# APA: unit after the point estimate, labelled interval without units,
+# e.g. "227 ms, 95% HDI [36, 437]"
 fmt_onset <- function(med, lo, hi) {
-  sprintf("%s [%s, %s] ms", fmt_num(med, 0), fmt_num(lo, 0), fmt_num(hi, 0))
+  sprintf("%s ms, 95%% HDI [%s, %s]", fmt_num(med, 0), fmt_num(lo, 0), fmt_num(hi, 0))
 }
 
 # Results of the GAMM / onset analyses (H1a, H1b) in Scripts/05-analysis.qmd.
@@ -120,7 +122,7 @@ gamm_results <- function(res) {
   peak <- function(cam) {
     p <- res$predictions[res$predictions$camera == cam, ]
     i <- which.max(p$predicted_response)
-    list(pct = round(100 * p$predicted_response[i]), time = round(p$time[i], -1))
+    list(pct = round(100 * p$predicted_response[i]), time = fmt_num(round(p$time[i], -1), 0))
   }
 
   # Preregistered onset comparison (high minus standard quality): describe
@@ -146,8 +148,8 @@ gamm_results <- function(res) {
     onset_diff_sentence = onset_diff_sentence,
     bin_size = res$bin_size,
     pct_empty_50 = fmt_num(res$pct_empty_50),
-    window_audio = res$window + 100,
-    window = res$window,
+    window_audio = fmt_num(res$window + 100, 0),
+    window = fmt_num(res$window, 0),
     n_std = as.integer(res$n_participants[["Standard"]]),
     n_hq = as.integer(res$n_participants[["HighQuality"]]),
     rho = fmt_num(res$rho_values[["unordered"]], 2),
@@ -202,7 +204,8 @@ diff_sim_results <- function(ds) {
   windows <- if (nrow(w) == 0) {
     character(0)
   } else {
-    sprintf("%s–%s ms", fmt_num(w$start, 0), fmt_num(w$end, 0))
+    # APA: "from 352 to 548 ms" (not "between 352–548 ms")
+    sprintf("from %s to %s ms", fmt_num(w$start, 0), fmt_num(w$end, 0))
   }
   list(
     crit = fmt_num(ds$crit, 2),
