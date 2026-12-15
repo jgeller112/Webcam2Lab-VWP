@@ -554,6 +554,18 @@ empirical <- gamm_dat %>%
 pred <- onsets_comp$predictions %>%
   dplyr::filter(curve_type == "single curve")
 
+# Divergence onset (exploratory): when the standard-quality curve first
+# rises reliably above the high-quality curve (onset of the difference
+# curve, Standard - High quality). Shown as one dot + 95% HDI, placed
+# midway between the two curves at the median onset.
+div_on <- diffcurve_onsets[["Unordered TRUE"]]$summaries
+curve_at <- function(cam, t) {
+  cv <- pred[pred$camera == cam, ]
+  stats::approx(cv$time, cv$predicted_response, xout = t)$y
+}
+div_on$y <- mean(c(curve_at("Standard", div_on$time_median),
+                   curve_at("HighQuality", div_on$time_median)))
+
 panel_a <- ggplot(pred, aes(time, predicted_response, colour = camera, fill = camera)) +
   geom_hline(yintercept = 0.5, colour = "grey70") +
   geom_ribbon(aes(ymin = lower95_response, ymax = upper95_response),
@@ -561,6 +573,12 @@ panel_a <- ggplot(pred, aes(time, predicted_response, colour = camera, fill = ca
   geom_line(linewidth = 1) +
   geom_point(data = empirical, aes(time, prop, colour = camera),
              shape = 4, size = 2, stroke = 1, inherit.aes = FALSE) +
+  # divergence onset: median + 95% HDI between the curves
+  geom_errorbarh(data = div_on,
+                 aes(xmin = time_HDI_lower95, xmax = time_HDI_upper95, y = y),
+                 height = 0, linewidth = 1, colour = "black", inherit.aes = FALSE) +
+  geom_point(data = div_on, aes(time_median, y), colour = "black", size = 3,
+             inherit.aes = FALSE) +
   scale_colour_manual(values = cam_cols, labels = cam_labels, name = NULL) +
   scale_fill_manual(values = cam_cols, labels = cam_labels, name = NULL) +
   scale_y_continuous(labels = scales::percent) +
