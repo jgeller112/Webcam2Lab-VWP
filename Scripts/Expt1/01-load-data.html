@@ -306,24 +306,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
-<section id="add-69lqc-run-under-a-different-gorilla-experiment" class="level3">
-<h3 class="anchored" data-anchor-id="add-69lqc-run-under-a-different-gorilla-experiment">Add 69LQC (run under a different Gorilla experiment)</h3>
-<p>Participant 69LQC (private ID 17047390) was run with the standard-quality webcam but, by mistake, through Gorilla experiment 298810, where they were given the public ID “1NCR”. Their gaze files are already in the uploads folder (gaze is matched on the private ID). Here we append their task data to the main export and relabel the public ID as “69LQC” so the condition is coded correctly. The raw Gorilla files are left unchanged.</p>
+<section id="participant-69lqc" class="level3">
+<h3 class="anchored" data-anchor-id="participant-69lqc">Participant 69LQC</h3>
+<p>Participant 69LQC (private ID 17047390) was run with the standard-quality webcam but, by mistake, through Gorilla experiment 298810, where they were given the public ID “1NCR”. Their task and questionnaire rows have been merged into the experiment 272183 exports above, with the public ID relabelled “69LQC” so the condition is coded correctly; their gaze files are in the uploads folder (gaze is matched on the private ID).</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>relabel_ids <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"1NCR"</span> <span class="ot">=</span> <span class="st">"69LQC"</span>)</span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>extra_tasks <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(</span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  here<span class="sc">::</span><span class="fu">here</span>(<span class="st">"Data"</span>, <span class="st">"Expt1"</span>, <span class="st">"Questionaires"</span>, <span class="st">"data_exp_298810-vall_tasks.csv"</span>),</span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="co"># same columns as the main export: read with the same types so the</span></span>
-<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="co"># two stack cleanly</span></span>
-<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">colClasses =</span> <span class="fu">vapply</span>(agg_eye_data, <span class="cf">function</span>(x) <span class="fu">class</span>(x)[<span class="dv">1</span>], <span class="fu">character</span>(<span class="dv">1</span>))</span>
-<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>) <span class="sc">%&gt;%</span></span>
-<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">filter</span>(Participant.Public.ID <span class="sc">%in%</span> <span class="fu">names</span>(relabel_ids)) <span class="sc">%&gt;%</span></span>
-<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(<span class="at">Participant.Public.ID =</span> <span class="fu">unname</span>(relabel_ids[Participant.Public.ID]))</span>
-<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="fu">stopifnot</span>(<span class="fu">identical</span>(<span class="fu">names</span>(extra_tasks), <span class="fu">names</span>(agg_eye_data)), <span class="fu">nrow</span>(extra_tasks) <span class="sc">&gt;</span> <span class="dv">0</span>)</span>
-<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>agg_eye_data <span class="ot">&lt;-</span> dplyr<span class="sc">::</span><span class="fu">bind_rows</span>(agg_eye_data, extra_tasks)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">stopifnot</span>(<span class="st">"69LQC"</span> <span class="sc">%in%</span> agg_eye_data<span class="sc">$</span>Participant.Public.ID)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 <section id="clean-filter-and-rename-the-trial-level-fields" class="level3">
@@ -652,33 +639,14 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>  )</span>
 <span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<p>The 69LQC questionnaire (see above) comes from experiment 298810, whose export has one row per participant with each column prefixed by its questionnaire node (e.g.&nbsp;<code>questionnaire-rusc response-9 ...</code>). We keep the demographics node, strip the prefix so the columns match the main export, relabel the public ID, and append it.</p>
+<p>The 69LQC questionnaire is in this export too (see above).</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>extra_quest <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(</span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>  here<span class="sc">::</span><span class="fu">here</span>(<span class="st">"Data"</span>, <span class="st">"Expt1"</span>, <span class="st">"Questionaires"</span>, <span class="st">"data_exp_298810-vall_questionnaires.csv"</span>),</span>
-<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">check.names =</span> <span class="cn">FALSE</span>, <span class="at">colClasses =</span> <span class="st">"character"</span></span>
-<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>demo_prefix <span class="ot">&lt;-</span> <span class="st">"questionnaire-rusc "</span> <span class="co"># the "Questionnaire (new)" node</span></span>
-<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>extra_quest <span class="ot">&lt;-</span> extra_quest[extra_quest<span class="sc">$</span><span class="st">`</span><span class="at">Participant Public ID</span><span class="st">`</span> <span class="sc">%in%</span> <span class="fu">names</span>(relabel_ids), ]</span>
-<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>extra_quest <span class="ot">&lt;-</span> extra_quest[, <span class="sc">!</span><span class="fu">grepl</span>(<span class="st">"^questionnaire-"</span>, <span class="fu">names</span>(extra_quest)) <span class="sc">|</span></span>
-<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>                             <span class="fu">startsWith</span>(<span class="fu">names</span>(extra_quest), demo_prefix)]</span>
-<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a><span class="fu">names</span>(extra_quest) <span class="ot">&lt;-</span> <span class="fu">sub</span>(demo_prefix, <span class="st">""</span>, <span class="fu">names</span>(extra_quest), <span class="at">fixed =</span> <span class="cn">TRUE</span>)</span>
-<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>extra_quest <span class="ot">&lt;-</span> extra_quest <span class="sc">%&gt;%</span></span>
-<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>  janitor<span class="sc">::</span><span class="fu">clean_names</span>() <span class="sc">%&gt;%</span></span>
-<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(<span class="at">participant_public_id =</span> <span class="fu">unname</span>(relabel_ids[participant_public_id]))</span>
-<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a><span class="fu">stopifnot</span>(<span class="fu">nrow</span>(extra_quest) <span class="sc">==</span> <span class="fu">length</span>(relabel_ids),</span>
-<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a>          <span class="fu">all</span>(extra_quest<span class="sc">$</span>task_name <span class="sc">==</span> <span class="st">"Questionnaire (new)"</span>))</span>
-<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a><span class="co"># Stack as character (first_answer() and later steps convert types)</span></span>
-<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a>agg_quest_data <span class="ot">&lt;-</span> agg_quest_data <span class="sc">%&gt;%</span></span>
-<span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a>  janitor<span class="sc">::</span><span class="fu">clean_names</span>() <span class="sc">%&gt;%</span></span>
-<span id="cb10-20"><a href="#cb10-20" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(dplyr<span class="sc">::</span><span class="fu">across</span>(dplyr<span class="sc">::</span><span class="fu">everything</span>(), as.character))</span>
-<span id="cb10-21"><a href="#cb10-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-22"><a href="#cb10-22" aria-hidden="true" tabindex="-1"></a><span class="co"># every 69LQC column must exist in the main export</span></span>
-<span id="cb10-23"><a href="#cb10-23" aria-hidden="true" tabindex="-1"></a><span class="fu">stopifnot</span>(<span class="fu">all</span>(<span class="fu">names</span>(extra_quest) <span class="sc">%in%</span> <span class="fu">names</span>(agg_quest_data)))</span>
-<span id="cb10-24"><a href="#cb10-24" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-25"><a href="#cb10-25" aria-hidden="true" tabindex="-1"></a>agg_quest_data <span class="ot">&lt;-</span> dplyr<span class="sc">::</span><span class="fu">bind_rows</span>(agg_quest_data, extra_quest)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Work in character (first_answer() and later steps convert types)</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>agg_quest_data <span class="ot">&lt;-</span> agg_quest_data <span class="sc">%&gt;%</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>  janitor<span class="sc">::</span><span class="fu">clean_names</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">mutate</span>(dplyr<span class="sc">::</span><span class="fu">across</span>(dplyr<span class="sc">::</span><span class="fu">everything</span>(), as.character))</span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="fu">stopifnot</span>(<span class="st">"69LQC"</span> <span class="sc">%in%</span> agg_quest_data<span class="sc">$</span>participant_public_id)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The questionnaire was edited during data collection, so Gorilla exported</span></span>

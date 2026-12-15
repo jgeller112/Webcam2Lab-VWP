@@ -35,7 +35,7 @@ fmt_ci <- function(lo, hi, level, digits = 1) {
 }
 
 # Results of the attrition (calibration failure) analysis in
-# Scripts/05-analysis.qmd. `res` is Output/Expt1/attrition_results.rds.
+# Scripts/Expt1/05-analysis.qmd. `res` is Output/Expt1/attrition_results.rds.
 attrition_results <- function(res) {
   d <- as.data.frame(res$difference)
   pr <- as.data.frame(res$predictions)
@@ -94,7 +94,7 @@ fmt_onset <- function(med, lo, hi) {
   sprintf("%s ms, 95%% HDI [%s, %s]", fmt_num(med, 0), fmt_num(lo, 0), fmt_num(hi, 0))
 }
 
-# Results of the GAMM / onset analyses (H1a, H1b) in Scripts/05-analysis.qmd.
+# Results of the GAMM / onset analyses (H1a, H1b) in Scripts/Expt1/05-analysis.qmd.
 # `res` is Output/Expt1/gamm_onset_results.rds.
 gamm_results <- function(res) {
   pt <- res$p_table

@@ -1,6 +1,16 @@
 # Scripts
 
-Analysis scripts for Experiment 1, written in Quarto. They are run in order
+Analysis scripts, written in Quarto, one folder per experiment:
+
+- `Expt1/`: Experiment 1 (high-quality vs. standard-quality webcam),
+  described below.
+- `Expt2/`: Experiment 2 (chin rest vs. no chin rest). Copies of the
+  Experiment 1 scripts with paths switched to `Data/Expt2/` and
+  `Output/Expt2/`; the Gorilla file names, condition codes, and labels
+  still need adapting (see the note at the top of each script). They join
+  the pipeline when `"Expt2"` is added to `experiments` in `_targets.R`.
+
+The Experiment 1 scripts, in `Expt1/`, are run in order
 by the {targets} pipeline (`targets::tar_make()` from the project folder;
 see the main README). Each script reads the files saved by the step before
 it, writes its own, and is rendered to an HTML report next to it

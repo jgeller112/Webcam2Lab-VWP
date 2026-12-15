@@ -43,7 +43,7 @@ Materials are also on the OSF: <https://osf.io/mywtq/>.
 ├── 📁 Power                  power analysis
 ├── 📁 R                      helper functions used by the pipeline   → R/README.md
 ├── 📁 reviews                Stage 1 response to reviewers
-├── 📁 Scripts                analysis scripts (Quarto), run in order → Scripts/README.md
+├── 📁 Scripts                analysis scripts (Quarto) per experiment (Expt1/, Expt2/) → Scripts/README.md
 ├── 📁 Stimuli:Materials      pictures, Gorilla list scripts, calibration video
 ├── 📄 _quarto.yml            Quarto project config (manuscript formats)
 ├── 📄 _targets.R             targets pipeline: runs everything in order
@@ -113,17 +113,28 @@ The pipeline runs these steps in order:
 
 | Step | Script | Reads | Writes |
 |---|---|---|---|
-| Load | `Scripts/01-load-data.qmd` | raw Gorilla exports in `Data/Expt1/` | `Data/Expt1/Processed/edat.rds`, `trial_data.rds`, `quest.rds`, `subj_info.rds` |
-| Filter | `Scripts/02-filter.qmd` | output of Load + raw task file | `calibration_status.csv`, `exclusion_log.*`, `edat_filtered.rds`, `trial_data_filtered.rds` |
-| Eye-tracking preprocessing | `Scripts/03-webgazeR.qmd` | output of Filter | `Data/Expt1/Processed/gaze_aoi.rds`, `trial_data_clean.rds`, `exclusion_log_final.*`; `Output/Expt1/sampling_rate*`, `trial_exclusions_by_condition.csv` |
-| Demographics & exclusions | `Scripts/04-demographics-exclusions.qmd` | output of Eye-tracking preprocessing | `Output/Expt1/demographics_table.*`, `exclusion_sankey.*` |
-| Analysis | `Scripts/05-analysis.qmd` | outputs of Filter and Eye-tracking preprocessing | `Output/Expt1/attrition_results.rds` |
+| Load | `Scripts/Expt1/01-load-data.qmd` | raw Gorilla exports in `Data/Expt1/` | `Data/Expt1/Processed/edat.rds`, `trial_data.rds`, `quest.rds`, `subj_info.rds` |
+| Filter | `Scripts/Expt1/02-filter.qmd` | output of Load + raw task file | `calibration_status.csv`, `exclusion_log.*`, `edat_filtered.rds`, `trial_data_filtered.rds` |
+| Eye-tracking preprocessing | `Scripts/Expt1/03-webgazeR.qmd` | output of Filter | `Data/Expt1/Processed/gaze_aoi.rds`, `trial_data_clean.rds`, `exclusion_log_final.*`; `Output/Expt1/sampling_rate*`, `trial_exclusions_by_condition.csv` |
+| Demographics & exclusions | `Scripts/Expt1/04-demographics-exclusions.qmd` | output of Eye-tracking preprocessing | `Output/Expt1/demographics_table.*`, `exclusion_sankey.*` |
+| Analysis | `Scripts/Expt1/05-analysis.qmd` | outputs of Filter and Eye-tracking preprocessing | `Output/Expt1/attrition_results.rds` |
 | Manuscript | `manuscript/web2lab-RR_stage2.qmd` | everything in `Output/` | `manuscript/web2lab-RR_stage2.pdf`, `.docx`, `.html` |
 
 {targets} tracks the raw data files, every script, and the helper functions
 in `R/`. When something changes, `tar_make()` re-runs only the steps that
 depend on it. For example, editing `02-filter.qmd` re-runs Filter and
 everything after it, but not Load.
+
+Each experiment has its own targets, prefixed `expt1_` and `expt2_`. To run
+one experiment only:
+
+```r
+targets::tar_make(starts_with("expt1_"))
+```
+
+Experiment 2 joins the pipeline when `"Expt2"` is added to `experiments` in
+`_targets.R`; its scripts in `Scripts/Expt2/` are copies of Experiment 1's
+that still need adapting (see the note at the top of each).
 
 Other useful commands:
 
@@ -135,7 +146,7 @@ targets::tar_destroy()     # delete the cache and start fresh
 ```
 
 Each script is also rendered to HTML next to it (e.g.
-`Scripts/02-filter.html`), so you can read the output of every step. The
+`Scripts/Expt1/02-filter.html`), so you can read the output of every step. The
 pipeline's cache lives in `_targets/`, which is not tracked by git.
 
 To add new participants, replace the Gorilla exports in
@@ -145,7 +156,7 @@ run `targets::tar_make()`.
 ### 3. Render a single script or the manuscript by hand
 
 ```bash
-quarto render Scripts/02-filter.qmd --to html
+quarto render Scripts/Expt1/02-filter.qmd --to html
 quarto render manuscript/web2lab-RR_stage2.qmd
 ```
 

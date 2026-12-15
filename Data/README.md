@@ -9,7 +9,7 @@ Data
 │   ├── Raw
 │   │   └── Eye-tracking
 │   │       └── uploads                       one gaze file per participant × trial
-│   └── Processed                             written by Scripts/01 and 02 (do not edit)
+│   └── Processed                             written by Scripts/Expt1/01 and 02 (do not edit)
 └── Expt2                                     (data collection not started)
 ```
 
@@ -109,7 +109,7 @@ Columns of the trial (`labbvwp-collection`) files:
 
 ## Processed data (`Expt1/Processed/`)
 
-Written by `Scripts/01-load-data.qmd` (01) and `Scripts/02-filter.qmd` (02).
+Written by `Scripts/Expt1/01-load-data.qmd` (01) and `Scripts/Expt1/02-filter.qmd` (02).
 
 | File | Made by | One row per | Description |
 |---|---|---|---|
