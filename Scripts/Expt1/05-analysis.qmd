@@ -44,8 +44,10 @@ The data are structured the same way as in the power analysis
 2. `gaze_head2head`: per participant × trial × bin, the number of samples
    on the cohort and on the unrelated image (U). Bins with no looks to
    either are dropped. `cohort_win` = 1 if the cohort has more samples, 0 if
-   the unrelated image has more; **ties are dropped**, as in the power
-   analysis.
+   the unrelated image has more; **ties are coded 0**, as specified in the
+   Stage 1 report ("1 if the cohort image receives more looks than the
+   unrelated competitor in that bin, and 0 otherwise"). (The power analysis
+   instead dropped ties, coding them NA.)
 3. `gaze_counts`: per participant × time bin, `cohort_looks` = number of
    cohort-winning bins out of `all_looks` contributing bins.
 
@@ -126,20 +128,19 @@ gaze_head2head <- gaze_sub %>%
     cohort_win = dplyr::case_when(
       cohort > unrelated ~ 1L,
       cohort < unrelated ~ 0L,
-      TRUE ~ NA_integer_ # tie
+      TRUE ~ 0L # tie: coded 0, as in the Stage 1 report
     )
   )
 
-# how many bins were ties (dropped)
+# how many bins were ties (coded 0)
 gaze_head2head %>%
   dplyr::summarise(
     bins = dplyr::n(),
-    ties = sum(is.na(cohort_win)),
-    pct_ties = 100 * mean(is.na(cohort_win))
+    ties = sum(cohort == unrelated),
+    pct_ties = 100 * mean(cohort == unrelated),
+    .by = condition
   ) %>%
   kable(digits = 1)
-
-gaze_head2head <- gaze_head2head %>% dplyr::filter(!is.na(cohort_win))
 
 gaze_counts <- gaze_head2head %>%
   dplyr::summarise(
@@ -173,6 +174,59 @@ gamm_dat %>%
     mean_all_looks = mean(all_looks)
   ) %>%
   kable(digits = 1)
+```
+
+### Effect size for overall proportions (H1a): Cohen's *h*
+
+The Stage 1 report quantifies the effect of webcam quality on the overall
+proportion of looks with Cohen's *h*. Using the same binarized data as the
+GAMM (`gaze_head2head`: participant × trial × bin, ties coded 0), we take
+each webcam's overall proportion of cohort-dominant bins across the analysis
+window and compute *h* = 2·asin(√p~high~) − 2·asin(√p~standard~) (positive =
+more cohort-dominant bins with the high-quality webcam). The 95% CI is a
+percentile bootstrap resampling participants within each webcam (5,000
+resamples).
+
+```{r}
+cohens_h <- function(p1, p2) 2 * asin(sqrt(p1)) - 2 * asin(sqrt(p2))
+
+h_subj <- gaze_head2head %>%
+  dplyr::summarise(cohort_bins = sum(cohort_win), bins = dplyr::n(),
+                   .by = c(condition, subject))
+
+h_from <- function(d) {
+  p <- d %>%
+    dplyr::summarise(p = sum(cohort_bins) / sum(bins), .by = condition)
+  cohens_h(p$p[p$condition == "HQC"], p$p[p$condition == "LQC"])
+}
+
+h_props <- h_subj %>%
+  dplyr::summarise(p = sum(cohort_bins) / sum(bins), .by = condition)
+h_est <- h_from(h_subj)
+
+set.seed(1)
+h_boot <- replicate(5000, {
+  h_from(dplyr::bind_rows(lapply(
+    split(h_subj, h_subj$condition),
+    function(x) x[sample(nrow(x), replace = TRUE), ]
+  )))
+})
+
+h1a_effect <- list(
+  h = h_est,
+  ci = unname(stats::quantile(h_boot, c(0.025, 0.975))),
+  p_hq = h_props$p[h_props$condition == "HQC"],
+  p_std = h_props$p[h_props$condition == "LQC"]
+)
+
+tibble::tibble(
+  `p (high quality)` = h1a_effect$p_hq,
+  `p (standard)` = h1a_effect$p_std,
+  `Cohen's h` = h1a_effect$h,
+  `95% CI lower` = h1a_effect$ci[1],
+  `95% CI upper` = h1a_effect$ci[2]
+) %>%
+  kable(digits = 3)
 ```
 
 ### GAMM: unordered camera factor (@lst-gamm)
@@ -670,7 +724,8 @@ saveRDS(
     p_table_ord = as.data.frame(summary(o1)$p.table),
     predictions = pred,
     empirical = empirical,
-    onset_table = onset_table # preregistered per-webcam onset comparison
+    onset_table = onset_table, # preregistered per-webcam onset comparison
+    h1a_effect = h1a_effect # Cohen's h for overall proportions (H1a)
   ),
   file.path(out_dir, "gamm_onset_results.rds")
 )

@@ -83,9 +83,9 @@ describe <- function(d) {
     "Dialect region", "Other", n_pct(d$dialect == "__other"),
     "Dialect region", "Do not know", n_pct(d$dialect == "Do not know"),
 
-    "Vision", "High prescription", n_pct(d$high_prescription == "yes"),
     "Vision", "Wearing glasses", n_pct(yes(d$eye_glasses), n_vision),
-    "Vision", "Wearing contacts", n_pct(yes(d$contacts), n_vision)
+    "Vision", "Wearing contacts", n_pct(yes(d$contacts), n_vision),
+    "Vision", "High prescription", n_pct(d$high_prescription == "yes")
   )
 }
 
@@ -114,7 +114,7 @@ attr(demo_tab, "notes") <- c(
   "Values are n (%) unless otherwise noted.",
   "Race items allowed multiple selections, so percentages can sum to more than 100.",
   sprintf(
-    "Glasses and contacts were answered by %d of %d participants; their percentages are of those who answered.",
+    "Glasses and contacts were answered by %d of %d participants, and their percentages are of those who answered; high-prescription percentages are of all participants.",
     sum(!is.na(final$eye_glasses)), nrow(final)
   ),
   "Sex was asked only in an early version of the questionnaire and is not reported."

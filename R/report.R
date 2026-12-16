@@ -190,7 +190,14 @@ gamm_results <- function(res) {
     onset_std = onset_simple(res$unordered$onsets, "Standard"),
     onset_hq = onset_simple(res$unordered$onsets, "HighQuality"),
     onset_diff = onset(res$unordered$onsets, "comparison of onsets"),
-    onset_diff_ord = onset(res$ordered$onsets, "comparison of onsets")
+    onset_diff_ord = onset(res$ordered$onsets, "comparison of onsets"),
+    # Cohen's h for the overall proportion of cohort-dominant bins (H1a)
+    cohens_h = list(
+      text = paste0("Cohen's *h* = ", fmt_num(res$h1a_effect$h, 2), ", ",
+                    fmt_ci(res$h1a_effect$ci[1], res$h1a_effect$ci[2], 0.95, 2)),
+      p_hq = sub("^0", "", fmt_num(res$h1a_effect$p_hq, 3)),
+      p_std = sub("^0", "", fmt_num(res$h1a_effect$p_std, 3))
+    )
   )
 }
 
