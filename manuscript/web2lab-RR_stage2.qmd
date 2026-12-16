@@ -162,6 +162,70 @@ All stimuli (audio and images), code, and data (raw and summary) will be placed 
 
 We conducted an *a priori* power analysis using the {simr} package in R [@green2016], seeded with pilot data from 21 participants collected online via Gorilla during development of the {webgazeR} package [@gellerLanguageBordersStepbystep2025f]. These pilot data used the same stimuli and visual-world paradigm (VWP) design as the proposed study but did not manipulate webcam quality or head stabilization. Simulations assumed a small effect on the log-odds scale (*b* = 0.10) for the cohort-vs.unrelated contrast, with the planned model fit to each of 5,000 simulated datasets. The simulation model closely mirrored the analytic model planned for the study. Power was estimated as the proportion of simulations in which \|*z*\| exceeded 1.96 for the target effect. Results indicated that 40 participants per group (*N* = 80) would provide approximately 90% power to detect the hypothesized cohort effect. Because the power analysis focused on overall fixation proportions and we additionally planned to examine effects across time, we recruited 50 participants per group (*N* = 100 total). Participants who failed calibration at any point were replaced until 100 usable participants (50 per group) were obtained. Analyses of attrition (i.e., failed calibration attempts; see Analysis Plan) included all participants who entered the study, so the total enrolled exceeded 100. The full power-analysis script is available on OSF (<https://osf.io/4trmn/>). Although the simulation simplifies aspects of the planned design—most notably, it does not incorporate the time-course component—assuming a small effect size yields a conservative estimate of the sample size required to detect the cohort effect.
 
+```{r}
+#| label: setup-expt1-results
+#| include: false
+#| eval: true
+#| cache: false
+# Results come from the targets pipeline (Scripts/Expt1/05-analysis.qmd); only the
+# formatted numbers are pulled in here
+source(here::here("R", "report.R"))
+att <- attrition_results(
+  readRDS(here::here("Output", "Expt1", "attrition_results.rds"))
+)
+gres <- readRDS(here::here("Output", "Expt1", "gamm_onset_results.rds"))
+gam <- gamm_results(gres)
+excl <- exclusion_results(
+  readRDS(here::here("Data", "Expt1", "Processed", "exclusion_log_final.rds"))
+)
+# effective WebGazer sampling rate by webcam (participant means; from 03)
+sr <- readRDS(here::here("Output", "Expt1", "sampling_rate.rds"))$by_condition
+# mean participant sampling rate in the final (analysed) sample
+sr_subj <- readRDS(here::here("Output", "Expt1", "sampling_rate.rds"))$by_subject
+final_ids <- readRDS(here::here("Data", "Expt1", "Processed", "exclusion_log_final.rds"))
+final_ids <- as.character(final_ids$subject[final_ids$included])
+sr_final <- sr_subj[as.character(sr_subj$subject) %in% final_ids, ]
+sr_hq <- fmt_num(mean(sr_final$SR_subject[sr_final$condition == "HQC"]), 1)
+sr_std <- fmt_num(mean(sr_final$SR_subject[sr_final$condition == "LQC"]), 1)
+# "M = x Hz (SD = y, range a–b)" for one webcam in the final sample
+sr_desc_plain <- function(cond) {
+  v <- sr_final$SR_subject[sr_final$condition == cond]
+  paste0("M = ", fmt_num(mean(v), 1), " Hz (SD = ", fmt_num(sd(v), 1),
+         ", range ", fmt_num(min(v), 1), "\u2013", fmt_num(max(v), 1), ")")
+}
+```
+
+### Participants
+
+A total of `r excl$recruited[["total"]]` participants began the study (`r excl$recruited[["hq"]]` in the high-quality and `r excl$recruited[["std"]]` in the standard-quality webcam condition). Exclusions were applied in the order specified in the Stage 1 report. Of these participants, `r excl$steps_text`. The final sample comprised `r excl$final[["total"]]` participants (`r excl$final[["hq"]]` high-quality, `r excl$final[["std"]]` standard-quality). @fig-sankey shows the flow of participants through each exclusion step.
+
+```{r}
+#| label: fig-sankey
+#| fig-cap: "Flow of participants through each exclusion step in Experiment 1, by webcam condition. At each step, excluded participants branch off the main flow (high-quality webcam upward, standard-quality webcam downward). Steps that excluded no participants are not shown."
+#| eval: true
+#| echo: false
+#| cache: false
+#| out-width: 100%
+knitr::include_graphics(here::here("Output", "Expt1", "exclusion_sankey.png"))
+```
+
+@tbl-demographics summarises the demographic characteristics of the final sample by webcam condition.
+
+```{r}
+#| label: tbl-demographics
+#| tbl-cap: "Demographic characteristics of the final sample in Experiment 1, by webcam condition"
+#| eval: true
+#| echo: false
+#| cache: false
+source(here::here("R", "tables.R"))
+demo_tab <- readRDS(here::here("Output", "Expt1", "demographics_table.rds"))
+demo_table(demo_tab, notes = c(
+  attr(demo_tab, "notes"),
+  paste0("Effective sampling rate (mean across trials for each participant): high-quality webcam ",
+         sr_desc_plain("HQC"), "; standard-quality webcam ", sr_desc_plain("LQC"), ".")
+))
+```
+
 ### Materials
 
 #### VWP
@@ -174,7 +238,7 @@ All 120 images were drawn from a commercial clipart database, selected by a smal
 
 ##### Auditory Stimuli
 
-Auditory stimuli were recorded by a female monolingual speaker of English in a sound-attenuated room sampled at 44.1 kHz. Auditory tokens were edited to reduce noise and remove clicks. They were then amplitude normalized to 70 dB SPL. . All .wav files were converted to .mp3 for online data collection. 
+Auditory stimuli were recorded by a female monolingual speaker of English in a sound-attenuated room sampled at 44.1 kHz. Auditory tokens were edited to reduce noise and remove clicks. They were then amplitude normalized to 70 dB SPL. All .wav files were converted to .mp3 for online data collection. 
 
 #### Webcams
 
@@ -196,13 +260,13 @@ Experimental tasks were fixed and presented in the following order: informed con
 
 ##### Webcam Calibration
 
-To ensure that participants understood how webcam-based eye tracking works, they first viewed an instructional video demonstrating the calibration procedure (available on OSF at <https://osf.io/6tkbs>). Calibration was completed twice—once at the beginning of the experiment and again after 30 trials. Each calibration session allowed up to three attempts. Participants who did not successfully pass calibration were redirected to the end of the experiment and completed the final questionnaire.\*\*
+To ensure that participants understood how webcam-based eye tracking works, they first viewed an instructional video demonstrating the calibration procedure (available on OSF at <https://osf.io/6tkbs>). Calibration was completed twice—once at the beginning of the experiment and again after 30 trials. Each calibration session allowed up to three attempts. Participants who did not successfully pass calibration were redirected to the end of the experiment and completed the final questionnaire.
 
 During calibration, participants were asked to position themselves so that a face mesh could be successfully fit to their face. Once done, participants completed a passive calibration task in which nine red targets were presented sequentially on the screen. Participants were instructed to look directly at each target while it was visible. We used default system parameters for the calibration procedure, including the required fixation duration per target (200 ms), the number of gaze samples used per prediction (10 prediction points), and the transition time before data collection began (1000 ms). Immediately following calibration, validation was performed using five green targets presented one at a time. Participants were again instructed to look directly at each target. During validation, the eye-tracking system evaluated calibration quality by comparing the predicted gaze location to the known target location. Calibration was considered unsuccessful if more than two validation points deviated from their intended target location (i.e., predicted gaze was misaligned with another calibration point). Participants who failed any calibration check were branched to the end of the experiment and asked to complete a brief demographic questionnaire.
 
 ##### VWP
 
-After calibration, participants completed four practice trials to familiarize themselves with the task. Each trial began with a 500 ms central fixation cross, followed by a preview display of four images located in the screen’s corners. After 1500 ms, a start button appeared at the center; participants clicked it to confirm fixation before hearing the spoken word. The images remained visible throughout the trial, and participants indicated their response by clicking the image corresponding to the spoken target. A response deadline of 5 seconds was used. Eye movements were recorded continuously during the final image display.\*\* Please see @fig-vwp for a schematic of the trial. After the main task, participants completed a brief demographic questionnaire and were thanked for their participation.
+After calibration, participants completed four practice trials to familiarize themselves with the task. Each trial began with a 500 ms central fixation cross, followed by a preview display of four images located in the screen’s corners. After 1500 ms, a start button appeared at the center; participants clicked it to confirm fixation before hearing the spoken word. The images remained visible throughout the trial, and participants indicated their response by clicking the image corresponding to the spoken target. A response deadline of 5 seconds was used. Eye movements were recorded continuously during the final image display. Please see @fig-vwp for a schematic of the trial. After the main task, participants completed a brief demographic questionnaire and were thanked for their participation.
 
 ![Trial schematic for VWP task](trial.png){#fig-vwp fig-align="center"}
 
@@ -461,54 +525,6 @@ pnorm(diff$statistic, lower.tail = FALSE)
 
 ## Results
 
-```{r}
-#| label: setup-expt1-results
-#| include: false
-#| eval: true
-#| cache: false
-# Results come from the targets pipeline (Scripts/Expt1/05-analysis.qmd); only the
-# formatted numbers are pulled in here
-source(here::here("R", "report.R"))
-att <- attrition_results(
-  readRDS(here::here("Output", "Expt1", "attrition_results.rds"))
-)
-gres <- readRDS(here::here("Output", "Expt1", "gamm_onset_results.rds"))
-gam <- gamm_results(gres)
-excl <- exclusion_results(
-  readRDS(here::here("Data", "Expt1", "Processed", "exclusion_log_final.rds"))
-)
-# effective WebGazer sampling rate by webcam (participant means; from 03)
-sr <- readRDS(here::here("Output", "Expt1", "sampling_rate.rds"))$by_condition
-sr_hq <- fmt_num(sr$subj_mean[sr$condition == "HQC"], 1)
-sr_std <- fmt_num(sr$subj_mean[sr$condition == "LQC"], 1)
-```
-
-### Participants
-
-A total of `r excl$recruited[["total"]]` participants began the study (`r excl$recruited[["hq"]]` in the high-quality and `r excl$recruited[["std"]]` in the standard-quality webcam condition). Exclusions were applied in the order specified in the Stage 1 report. Of these participants, `r excl$steps_text`. The final sample comprised `r excl$final[["total"]]` participants (`r excl$final[["hq"]]` high-quality, `r excl$final[["std"]]` standard-quality). @fig-sankey shows the flow of participants through each exclusion step.
-
-```{r}
-#| label: fig-sankey
-#| fig-cap: "Flow of participants through each exclusion step in Experiment 1, by webcam condition. At each step, excluded participants branch off the main flow (high-quality webcam upward, standard-quality webcam downward). Steps that excluded no participants are not shown."
-#| eval: true
-#| echo: false
-#| cache: false
-#| out-width: 100%
-knitr::include_graphics(here::here("Output", "Expt1", "exclusion_sankey.png"))
-```
-
-@tbl-demographics summarises the demographic characteristics of the final sample by webcam condition.
-
-```{r}
-#| label: tbl-demographics
-#| tbl-cap: "Demographic characteristics of the final sample in Experiment 1, by webcam condition"
-#| eval: true
-#| echo: false
-#| cache: false
-source(here::here("R", "tables.R"))
-demo_table(readRDS(here::here("Output", "Expt1", "demographics_table.rds")))
-```
-
 ### Competition Effects (H1a)
 
 Gaze data were analysed from `r gam$window_audio[1]` to `r gam$window_audio[2]` ms after the onset of the audio clip, that is, from the onset of the target word (each clip began with `r gam$window_audio[1]` ms of silence) to `r gam$window[2]` ms after it. Because `r gam$pct_empty_50`% of participant × trial × 50-ms bins contained no valid gaze sample, the data were aggregated into `r gam$bin_size`-ms bins, as specified in the Stage 1 report. Although the Stage 1 report allowed the sampling-rate criterion to be relaxed from 30 Hz to 15 Hz when 100-ms bins were used, we retained the stricter 30 Hz criterion: no participant had a mean sampling rate below 30 Hz, and `r fmt_num(sr$pct_trials_below_30[sr$condition == "HQC"], 2)`% of trials in the high-quality and `r fmt_num(sr$pct_trials_below_30[sr$condition == "LQC"], 2)`% in the standard-quality condition fell below it (none fell below 15 Hz). The analysed sample comprised `r gam$n_hq` participants in the high-quality and `r gam$n_std` participants in the standard-quality webcam condition. Residual autocorrelation was modelled with an AR(1) process ($\rho$ = `r gam$rho`).
@@ -597,7 +613,7 @@ Experiment 1 tested whether a higher-quality external webcam improves three aspe
 
 The non-significant overall difference and the reliable differences in the timecourse are not contradictory. The parametric camera term summarises cohort competition averaged over the entire window, whereas the difference curve asks where in the window the two curves differ, and onset analyses ask when each condition's curve first departs from its own starting level. Because the standard-quality webcam's curve rose earlier and the two curves later converged, its advantage in the middle of the window was diluted when averaged over the whole window, leaving a small and non-significant overall difference. This pattern illustrates why time-course analyses can reveal differences that window-averaged measures miss.
 
-*Why did the high-quality webcam not perform better?* The Stage 1 predictions rested on the high-quality webcam's nominal specifications, including a 60 Hz frame rate. The effective sampling rate of the gaze data, however, was lower with the high-quality webcam (`r sr_hq` Hz on average) than with the standard-quality webcam (`r sr_std` Hz). This difference appears to reflect the webcam rather than the testing station: both conditions used identical computers and monitors, and in an informal check conducted after data collection, the high-quality webcam also sampled more slowly than the standard-quality webcam when both were run on the same computer ([X] vs. [Y] Hz). In webcam eye-tracking, the sampling rate reflects how quickly WebGazer.js can process incoming frames rather than the camera's frame rate: in Gorilla, a gaze prediction is requested every 10 ms (100 Hz) [@gorillaEyeTracking], independently of the camera's frame rate, so the effective sampling rate is limited by how quickly predictions can be computed. The high-quality webcam's video stream (higher resolution, with onboard processing such as HDR) is likely more costly to process. Importantly, Gorilla timestamps each gaze sample by the time at which the webcam image it was based on was refreshed, rather than by when the prediction was completed (M. Beck, Gorilla Support, personal communication, April 23, 2025). Slower processing of the high-quality webcam's video stream therefore reduced the number of samples but did not delay their timestamps, so it cannot account for the later onset of competition with that webcam. A more plausible explanation lies in the image itself. The high-quality webcam had a wider field of view (90° vs. about 55° for the C270), so at the same viewing distance the participant's face and eyes occupied fewer pixels, and its onboard HDR processing alters image contrast; both may have made gaze estimates noisier. Under the logic of H1b, noisier gaze data flatten the cohort curve and delay the point at which it reliably departs from baseline; on this account, our results do not contradict the reasoning behind H1b so much as suggest that, with WebGazer, the nominally better camera may have produced the noisier signal. Conversely, the standard-quality webcam's higher sample count overstates the information it provided: its effective sampling rate exceeded its 30 Hz frame rate, so some samples were likely repeated predictions from the same camera frame rather than new information. Because the webcams differed at once in resolution, field of view, frame rate, and onboard image processing, the present design cannot isolate which of these features is responsible.
+*Why did the high-quality webcam not perform better?* The Stage 1 predictions rested on the high-quality webcam's nominal specifications, including a 60 Hz frame rate. The effective sampling rate of the gaze data, however, was lower with the high-quality webcam (`r sr_hq` Hz on average across participants in the final sample) than with the standard-quality webcam (`r sr_std` Hz). This difference appears to reflect the webcam rather than the testing station: both conditions used identical computers and monitors, and in an informal check conducted after data collection, the high-quality webcam also sampled more slowly than the standard-quality webcam when both were run on the same computer on the same day (33.4 Hz, mean of two test sessions, vs. 35.5 Hz in one session). On that computer, the high-quality webcam's sampling rate was close to its rate during data collection on its own computer (`r sr_hq` Hz), indicating that moving it to the other computer did not raise its sampling rate. In webcam eye-tracking, the sampling rate reflects how quickly WebGazer.js can process incoming frames rather than the camera's frame rate: in Gorilla, a gaze prediction is requested every 10 ms (100 Hz) [@gorillaEyeTracking], independently of the camera's frame rate, so the effective sampling rate is limited by how quickly predictions can be computed. The high-quality webcam's video stream (higher resolution, with onboard processing such as HDR) is likely more costly to process. Importantly, Gorilla timestamps each gaze sample by the time at which the webcam image it was based on was refreshed, rather than by when the prediction was completed (M. Beck, Gorilla Support, personal communication, April 23, 2025). Slower processing of the high-quality webcam's video stream therefore reduced the number of samples but did not delay their timestamps, so it cannot account for the later onset of competition with that webcam. A more plausible explanation lies in the image itself. The high-quality webcam had a wider field of view (90° vs. about 55° for the C270), so at the same viewing distance the participant's face and eyes occupied fewer pixels, and its onboard HDR processing alters image contrast; both may have made gaze estimates noisier. Under the logic of H1b, noisier gaze data flatten the cohort curve and delay the point at which it reliably departs from baseline; on this account, our results do not contradict the reasoning behind H1b so much as suggest that, with WebGazer, the nominally better camera may have produced the noisier signal. Conversely, the standard-quality webcam's higher sample count overstates the information it provided: its effective sampling rate exceeded its 30 Hz frame rate, so some samples were likely repeated predictions from the same camera frame rather than new information. Because the webcams differed at once in resolution, field of view, frame rate, and onboard image processing, the present design cannot isolate which of these features is responsible.
 
 *Implications and limitations.* For researchers using webcam eye-tracking, these results suggest that a more expensive webcam is not necessarily a better one: a camera's specifications are a poor guide to its performance with WebGazer. The standard-quality webcam, an inexpensive external camera designed to resemble a typical built-in laptop webcam, captured cohort competition at least as strong as the high-quality webcam did, and earlier. Its main cost was higher attrition, which in practice is modest: at the calibration pass rates observed here, a study needing 50 usable participants would have to recruit about `r ceiling(50 / (as.numeric(att$standard$pass$est) / 100))` participants with the standard-quality webcam versus about `r ceiling(50 / (as.numeric(att$high$pass$est) / 100))` with the high-quality webcam. For laboratory studies, a standard external webcam therefore appears adequate, and slightly larger recruitment targets can offset its higher calibration failure rate. Which webcam to choose may therefore depend on the research question. When the question is only whether competition occurs, and its timecourse is not of interest, the high-quality webcam may be a reasonable choice: it detected cohort competition, did not reliably differ from the standard-quality webcam in competition averaged over the window, `r gam$camera`, and lost fewer participants at calibration. Its advantage, however, lies in retention rather than in a larger effect, because competition was numerically weaker with the high-quality webcam overall and reliably weaker in the middle of the window. When the timecourse of competition is of interest, the standard-quality webcam yielded earlier onsets and stronger competition in the middle of the window in the present study. These findings also suggest that the inexpensive webcams typical of participants' own setups need not limit online studies, although this remains to be tested directly, because remote testing adds variability in lighting, positioning, and hardware that our laboratory setting held constant. Settings such as resolution and field of view may matter as much as nominal quality. We recommend that researchers report the effective sampling rate of their gaze data, not only the camera's specifications. The present study compared one pair of webcams in a single, controlled laboratory setting, which limits how far the results generalise to other cameras and to remote testing. In addition, each webcam remained attached to the same computer throughout data collection, so webcam and testing station were confounded. Although the two computers were identical in hardware and software, and the sampling-rate difference persisted when both webcams were run on the same computer, we cannot fully exclude station-specific factors. To remove this confound, we deviated from the Stage 1 protocol in Experiment 2 and counterbalanced the experimental conditions across the two computers (see @tbl-deviations). Experiment 2 holds the webcam constant and manipulates head stabilization, allowing us to test whether reducing participant movement, rather than changing hardware, improves data quality.
 
