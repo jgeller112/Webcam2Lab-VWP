@@ -498,16 +498,17 @@ kable(divergence_table, digits = 0)
 write.csv(divergence_table, file.path(out_dir, "divergence_onset_table.csv"), row.names = FALSE)
 ```
 
-Figure of the ordered model's difference curve with simultaneous CIs.
+Difference curves with simultaneous CIs: (A) unordered model, (B) ordered model.
 
 ```{r}
 #| label: fig-diff-simultaneous
 #| fig-width: 7
-#| fig-height: 4
+#| fig-height: 7
 
-# Unordered model: difference curve (High quality - Standard) with
-# simultaneous CI (H1a)
-y_rng <- range(c(ds_unord$curve$lower_sim, ds_unord$curve$upper_sim))
+# Difference curves (High quality - Standard) with simultaneous CIs (H1a):
+# unordered (A) and ordered (B) models, on a common y-axis
+y_rng <- range(c(ds_unord$curve$lower_sim, ds_unord$curve$upper_sim,
+                 ds_ord$curve$lower_sim, ds_ord$curve$upper_sim))
 
 diff_panel <- function(ds, title) {
   ggplot(ds$curve, aes(time, fit)) +
@@ -528,14 +529,18 @@ diff_panel <- function(ds, title) {
           plot.title = element_text(size = 12))
 }
 
-diff_sim_plot <- diff_panel(ds_unord, NULL)
+diff_sim_plot <- patchwork::wrap_plots(
+  diff_panel(ds_unord, "Unordered-factor model"),
+  diff_panel(ds_ord, "Ordered-factor model"),
+  ncol = 1
+) + patchwork::plot_annotation(tag_levels = "A")
 
 diff_sim_plot
 
 ggsave(file.path(out_dir, "diff_curve_simultaneous.png"), diff_sim_plot,
-       width = 7, height = 4, dpi = 300, bg = "white")
+       width = 7, height = 7, dpi = 300, bg = "white")
 ggsave(file.path(out_dir, "diff_curve_simultaneous.pdf"), diff_sim_plot,
-       width = 7, height = 4, device = cairo_pdf)
+       width = 7, height = 7, device = cairo_pdf)
 ```
 
 ```{r}
